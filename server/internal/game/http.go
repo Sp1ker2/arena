@@ -24,14 +24,18 @@ const (
 
 type Lobby struct {
 	ctx     context.Context
+	length  int // steps in a match
 	mu      sync.Mutex
 	rooms   []*Room
 	counts  []int
 	Archive *Archive
 }
 
-func NewLobby(ctx context.Context, archive *Archive) *Lobby {
-	return &Lobby{ctx: ctx, Archive: archive}
+func NewLobby(ctx context.Context, archive *Archive, seconds int) *Lobby {
+	if seconds <= 0 {
+		seconds = sim.Length / sim.Rate
+	}
+	return &Lobby{ctx: ctx, Archive: archive, length: seconds * sim.Rate}
 }
 
 // enter finds a room with a place to play. People gather in the first rooms.
@@ -46,6 +50,7 @@ func (l *Lobby) enter() (int, *Room) {
 	}
 	if len(l.rooms) < maxRooms {
 		r := NewRoom(len(l.rooms)+1, l.Archive)
+		r.length = l.length
 		go r.Run(l.ctx)
 		l.rooms, l.counts = append(l.rooms, r), append(l.counts, 1)
 		return len(l.rooms) - 1, r
