@@ -1,0 +1,21 @@
+name: arena
+
+services:
+  server:
+    build: server
+    image: arena-server
+    environment: { MATCH_SECONDS: "${MATCH_SECONDS:-150}" }
+    volumes: [matches:/data]
+    healthcheck: { test: wget -qO- http://127.0.0.1:8000/healthz, interval: 2s, retries: 30 }
+    restart: unless-stopped
+
+  site:
+    build: { context: ., dockerfile: deploy/site.Dockerfile }
+    image: arena-site
+    ports: ["${LISTEN:-127.0.0.1:8110}:80"]
+    depends_on: { server: { condition: service_healthy } }
+    healthcheck: { test: wget -qO- http://127.0.0.1/, interval: 3s, retries: 20 }
+    restart: unless-stopped
+
+volumes:
+  matches:
