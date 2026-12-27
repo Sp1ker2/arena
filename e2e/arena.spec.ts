@@ -1,0 +1,109 @@
+import { expect, test, type Page } from '@playwright/test'
+
+async function join(page: Page, name: string) {
+  await page.goto('/')
+  await page.getByRole('textbox', { name: 'Ваше имя' }).fill(name)
+  await page.getByRole('button', { name: 'Играть' }).click()
+  await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible()
+  await expect(page.locator('.scores')).toContainText(name)
+}
+/** Where a player is, as the server tells everybody. */
+async function watch(page: Page) {
+  await page.addInitScript(() => {
+    const Native = WebSocket
+    class Spy extends Native {
+      constructor(url: string) {
+        super(url)
+        this.addEventListener('message', ({ data }) => {
+          const w = window as unknown as { slot: number; at: number[] }
+          if (typeof data === 'string') {
+            const m = JSON.parse(data)
+            if (m.t === 'welcome') w.slot = m.slot
+            return
+          }
+          const v = new DataView(data)
+          let p = 17
+          const on = v.getUint8(p++)
+          for (let i = 0; i < 8; i++) {
+            if (!(on & (1 << i))) continue
+            if (i === w.slot) w.at = [v.getUint32(p + 3, true) / 256, v.getUint32(p + 7, true) / 256]
+            p += 17
+          }
+        })
+      }
+    }
+    window.WebSocket = Spy
+  })
+}
+const place = (page: Page) => page.evaluate(() => (window as unknown as { at: number[] }).at)
+
+test('two people meet in one match, and the keys move the penguin', async ({ page, browser }) => {
+  await watch(page)
+  await join(page, 'Аня')
+  const other = await (await browser.newContext()).newPage()
+  await join(other, 'Боря')
+  await expect(page.locator('.scores')).toContainText('Боря')
+
+  const [x, y] = await place(page) as [number, number]
+  await page.keyboard.down(x < 640 ? 'd' : 'a')
+  await page.keyboard.down(y < 384 ? 's' : 'w')
+  await expect.poll(async () => {
+    const [nx, ny] = await place(page) as [number, number]
+    return Math.hypot(nx - x, ny - y)
+  }).toBeGreaterThan(25)
+
+  await other.getByRole('button', { name: 'Выйти' }).click()
+  await expect(page.locator('.scores')).not.toContainText('Боря')
+})
+
+test('the bad connection can be made and seen', async ({ page }) => {
+  await join(page, 'Медленный')
+  await page.getByRole('button', { name: 'Плохая связь' }).click()
+  await page.getByRole('slider', { name: 'Задержка' }).fill('300')
+  await expect.poll(async () => Number(/обратно (\d+)/.exec((await page.locator('.now').textContent())!)![1]), { timeout: 15_000 }).toBeGreaterThan(200)
+  await page.getByLabel('Предсказание').uncheck()
+  await page.keyboard.press('Space')
+})
+
+test('a broken connection comes back with the same player', async ({ page, context }) => {
+  await join(page, 'Стойкий')
+  await page.route('**/api/live', (r) => r.abort())
+  await context.setOffline(true)
+  await page.evaluate(() => dispatchEvent(new Event('offline')))
+  await context.setOffline(false)
+  await expect(page.locator('.scores')).toContainText('Стойкий', { timeout: 15_000 })
+})
+
+test('phone: thumbs work, nothing sticks out; the theme is kept', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, colorScheme: 'light' })).newPage()
+  await join(page, 'Палец')
+  await expect(page.getByRole('button', { name: 'Рывок' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  for (const b of await page.locator('nav button').all()) {
+    const box = (await b.boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(360)
+  }
+  await page.getByRole('button', { name: 'Ночь' }).click()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+})
+
+test('an unknown match says so', async ({ page }) => {
+  await page.goto('/match/1111111111111-1')
+  await expect(page.getByText('Такого матча нет')).toBeVisible()
+})
+
+// Waits for the end of a match. MATCH_SECONDS=30 docker compose up -d makes it quick.
+test('the browser plays a finished match again with the same result', async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.goto('/')
+  await expect.poll(async () => (await (await page.request.get('/api/matches')).json()).length, { timeout: 200_000, intervals: [3000] }).toBeGreaterThan(0)
+  await page.reload()
+  await page.getByText('Повторы матчей').click()
+  await page.locator('details a').first().click()
+  await expect(page.getByText('пришёл к тому же итогу')).toBeVisible()
+  const slider = page.getByRole('slider')
+  const half = Math.round(Number(await slider.getAttribute('max')) / 2)
+  await slider.fill(String(half))
+  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(half)
+})
