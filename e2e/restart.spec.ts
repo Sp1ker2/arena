@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test'
 // Restarts the real server, so it does not run together with the others:
 // RESTART=1 npx playwright test restart. Matches must be longer than 25 seconds.
 test.skip(!process.env.RESTART, 'only when it is asked for')
+test.describe.configure({ mode: 'serial' }) // there is one server for both
 
 for (const how of ['restart', 'crash'] as const) test(`a ${how} of the server does not break the match`, async ({ page }) => {
   test.setTimeout(240_000)
