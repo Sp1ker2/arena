@@ -13,6 +13,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"arena/server/internal/sim"
@@ -73,7 +74,9 @@ type Room struct {
 	archive *Archive
 	humans  int
 	saving  sync.WaitGroup
-	length  int // steps in a match
+	writing atomic.Bool // the match that goes on is being saved
+	resumes int         // how many times this match has outlived a server
+	length  int         // steps in a match
 	spent   []time.Duration
 }
 
@@ -93,10 +96,10 @@ func (r *Room) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			r.saving.Wait() // or an older moment could be written over the last one
 			if err := r.pause(); err != nil {
 				slog.Error("pause the match", "err", err)
 			}
-			r.saving.Wait()
 			for c := range r.clients {
 				r.drop(c)
 			}
@@ -119,6 +122,7 @@ func (r *Room) begin() {
 	now := time.Now().UnixMilli()
 	r.state = sim.New(seed)
 	r.record = recorder{}
+	r.resumes = 0
 	r.header = Header{ID: matchID(now, r.number), Time: now, Seed: seed}
 	r.inputs = [sim.Slots]sim.Input{}
 	r.events = nil
@@ -169,6 +173,8 @@ func (r *Room) step() {
 	}
 	if r.state.Tick >= r.length {
 		r.finish()
+	} else if r.state.Tick%saveEvery == 0 {
+		r.checkpoint()
 	}
 }
 

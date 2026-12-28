@@ -15,11 +15,16 @@ import (
 	"arena/server/internal/sim"
 )
 
-// When the server stops, the matches that go on are written like finished
-// ones: the seed and the buttons. The next server plays them again up to the
-// same step and goes on, and people come back to their places by their tickets.
+// Every two seconds, and when the server stops, the matches that go on are
+// written like finished ones: the seed and the buttons. The next server plays
+// them again up to the same step and goes on, and people come back to their
+// places by their tickets. So even a crash costs two seconds of the game.
 
-const forgetAfter = 10 * time.Minute // nobody waits for so long
+const (
+	forgetAfter = 10 * time.Minute // nobody waits for so long
+	saveEvery   = 2 * sim.Rate
+	maxResumes  = 3 // perhaps it is this match that breaks the server
+)
 
 type pausedSeat struct {
 	Slot   int    `json:"slot"`
@@ -29,16 +34,41 @@ type pausedSeat struct {
 }
 
 type paused struct {
-	Header Header       `json:"header"`
-	Room   int          `json:"room"`
-	At     int64        `json:"at"`
-	Seats  []pausedSeat `json:"seats"`
+	Header  Header       `json:"header"`
+	Room    int          `json:"room"`
+	At      int64        `json:"at"`
+	Resumes int          `json:"resumes"`
+	Seats   []pausedSeat `json:"seats"`
 }
 
-// pause saves a match that somebody plays or watches.
+// pause saves a match that somebody plays or watches. The server is stopping.
 func (r *Room) pause() error {
+	if p, ok := r.now(); ok {
+		return r.archive.pause(p, r.record.data)
+	}
+	return nil
+}
+
+// checkpoint does the same while the match goes on. The disk must not hold up
+// the game: it is written aside, and if the last time is not over yet, not at all.
+func (r *Room) checkpoint() {
+	p, ok := r.now()
+	if !ok || !r.writing.CompareAndSwap(false, true) {
+		return
+	}
+	data := r.record.data // only grows, so this part of it does not change any more
+	r.saving.Go(func() {
+		defer r.writing.Store(false)
+		if err := r.archive.pause(p, data); err != nil {
+			slog.Error("save the match that goes on", "err", err)
+		}
+	})
+}
+
+// now describes the match at this step, if it is worth keeping.
+func (r *Room) now() (paused, bool) {
 	needed := len(r.clients) > 0
-	p := paused{Header: r.header, Room: r.number, At: time.Now().UnixMilli()}
+	p := paused{Header: r.header, Room: r.number, At: time.Now().UnixMilli(), Resumes: r.resumes}
 	for i, s := range r.seats {
 		if s.taken() {
 			needed = needed || s.held > 0
@@ -46,10 +76,10 @@ func (r *Room) pause() error {
 		}
 	}
 	if !needed || r.resting > 0 || r.state.Tick == 0 {
-		return nil
+		return p, false
 	}
 	p.Header.Ticks, p.Header.Hash = r.state.Tick, r.state.Hash()
-	return r.archive.pause(p, r.record.data)
+	return p, true
 }
 
 // resume makes the room as it was before the server stopped.
@@ -62,6 +92,7 @@ func resume(p paused, data []byte, archive *Archive) (*Room, error) {
 		return nil, errors.New("the rules have changed: the match goes another way")
 	}
 	r := NewRoom(p.Room, archive)
+	r.resumes = p.Resumes + 1
 	r.state, r.header = state, p.Header
 	r.header.Ticks, r.header.Hash = 0, 0
 	r.record = recorder{last: last, data: data}
@@ -107,6 +138,10 @@ func (a *Archive) resumed() map[int]*Room {
 		var p paused
 		if err := json.Unmarshal(line, &p); err != nil || p.Room < 1 || p.Room > maxRooms || time.Since(time.UnixMilli(p.At)) > forgetAfter {
 			slog.Warn("a paused match is dropped", "file", filepath.Base(name), "err", err)
+			continue
+		}
+		if _, over := a.File(p.Header.ID); over || p.Resumes >= maxResumes {
+			slog.Warn("a paused match is dropped", "file", filepath.Base(name), "over", over, "resumes", p.Resumes)
 			continue
 		}
 		room, err := resume(p, record, a)

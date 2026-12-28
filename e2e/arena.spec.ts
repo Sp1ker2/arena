@@ -43,6 +43,8 @@ test('two people meet in one match, and the keys move the penguin', async ({ pag
   const other = await (await browser.newContext()).newPage()
   await join(other, 'Боря')
   await expect(page.locator('.scores')).toContainText('Боря')
+  // Between two matches nobody moves and the result stays on the screen.
+  await expect.poll(async () => Number(/0:(\d\d)/.exec(await page.locator('main').innerText())?.[1] ?? 60), { timeout: 45_000 }).toBeGreaterThan(18)
 
   const [x, y] = await place(page) as [number, number]
   await page.keyboard.down(x < 640 ? 'd' : 'a')

@@ -17,7 +17,9 @@ func room(t *testing.T) *Room {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewRoom(1, a)
+	r := NewRoom(1, a)
+	t.Cleanup(r.saving.Wait) // the folder is deleted after this
+	return r
 }
 
 func join(r *Room, name string) *Client {
@@ -226,6 +228,7 @@ func TestAMatchGoesOnAfterARestart(t *testing.T) {
 		r.step()
 	}
 	hash, ticket, slot := r.state.Hash(), r.seats[c.slot].ticket, c.slot
+	r.saving.Wait()
 	if err := r.pause(); err != nil {
 		t.Fatal(err)
 	}
@@ -274,6 +277,71 @@ func TestAMatchGoesOnAfterARestart(t *testing.T) {
 	if again := a.resumed(); len(again) != 0 {
 		t.Fatal("a broken or an old match is used")
 	}
+}
+
+func TestACrashCostsTwoSeconds(t *testing.T) {
+	r := room(t)
+	c := join(r, "Лёва")
+	hashes := map[int]uint32{}
+	run := func(steps int) {
+		for range steps {
+			c.queue = append(c.queue, input{uint32(r.state.Tick), uint32(r.state.Tick), uint8(r.state.Tick/20*7) % 64, uint8(r.state.Tick)})
+			r.step()
+			r.saving.Wait()
+			hashes[r.state.Tick] = r.state.Hash()
+		}
+	}
+	run(700)
+	ticket, slot := r.seats[c.slot].ticket, c.slot
+
+	// Nobody has called pause: the server has just disappeared. And again, and again.
+	for crash := range maxResumes {
+		next := r.archive.resumed()[1]
+		if next == nil {
+			t.Fatal("the match is lost after a crash", crash)
+		}
+		if at := next.state.Tick; r.state.Tick-at >= saveEvery || next.state.Hash() != hashes[at] {
+			t.Fatal("not the same match", at, r.state.Tick)
+		}
+		c = &Client{out: make(chan []byte, 100_000)}
+		if next.add(c, ticket); c.slot != slot {
+			t.Fatal("another place", c.slot)
+		}
+		r = next
+		run(90)
+	}
+	if len(r.archive.resumed()) != 0 {
+		t.Fatal("a match that breaks the server would break it for ever")
+	}
+}
+
+func TestAFinishedMatchDoesNotGoOnAfterACrash(t *testing.T) {
+	r := room(t)
+	r.length = 200
+	join(r, "Лёва")
+	for r.resting == 0 {
+		r.step()
+	}
+	r.saving.Wait()
+	if len(r.archive.Last(5)) != 1 || len(r.archive.resumed()) != 0 {
+		t.Fatal("a finished match goes on")
+	}
+}
+
+func BenchmarkCheckpoint(b *testing.B) {
+	a, err := OpenArchive(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	r := NewRoom(1, a)
+	join(r, "Лёва")
+	for range 4000 {
+		r.step()
+	}
+	for b.Loop() {
+		r.checkpoint() // what the game waits for
+	}
+	r.saving.Wait()
 }
 
 func TestNames(t *testing.T) {

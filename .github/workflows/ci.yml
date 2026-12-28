@@ -39,7 +39,7 @@ jobs:
       - name: Browser tests
         working-directory: e2e
         run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium && npx playwright test
-      - name: A restart in the middle of a match
+      - name: A restart and a crash in the middle of a match
         working-directory: e2e
         run: RESTART=1 npx playwright test restart
       - name: Attack it

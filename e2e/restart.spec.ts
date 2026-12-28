@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 // RESTART=1 npx playwright test restart. Matches must be longer than 25 seconds.
 test.skip(!process.env.RESTART, 'only when it is asked for')
 
-test('a restart of the server does not break the match', async ({ page }) => {
+for (const how of ['restart', 'crash'] as const) test(`a ${how} of the server does not break the match`, async ({ page }) => {
   test.setTimeout(240_000)
   await page.goto('/')
   await page.getByRole('textbox', { name: 'Ваше имя' }).fill('Терпеливый')
@@ -20,9 +20,15 @@ test('a restart of the server does not break the match', async ({ page }) => {
   await page.waitForTimeout(3000)
   const left = await clock()
 
-  const welcomed = page.waitForEvent('websocket').then((s) => s.waitForEvent('framereceived', { predicate: (f) => typeof f.payload === 'string' && f.payload.includes('welcome') }))
-  execFileSync('docker', ['compose', 'restart', 'server'], { cwd: '..', stdio: 'ignore' })
-  const welcome = JSON.parse((await welcomed).payload as string)
+  // The first tries to come back may find no server yet.
+  const welcomed = new Promise<string>((ok) => page.on('websocket', (s) => s.on('framereceived', ({ payload }) => typeof payload === 'string' && payload.includes('welcome') && ok(payload))))
+  const compose = (...args: string[]) => execFileSync('docker', ['compose', ...args], { cwd: '..', stdio: 'ignore' })
+  if (how === 'restart') compose('restart', 'server')
+  else {
+    compose('kill', '-s', 'KILL', 'server') // has no time to save anything
+    compose('start', 'server')
+  }
+  const welcome = JSON.parse(await welcomed)
   expect(welcome.slot).toBeGreaterThanOrEqual(0) // at once, without asking for a new place
   await expect.poll(clock).toBeLessThan(left)
   expect(await clock()).toBeGreaterThan(left - 12) // the clock has waited for the server
