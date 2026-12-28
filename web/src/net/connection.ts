@@ -6,6 +6,8 @@ export class Connection {
   delay = 0
   jitter = 0
   ping = 0
+  /** Gives back our place in the match after a lost connection. */
+  ticket = ''
   private socket?: WebSocket
   private closed = false
   private retries = 0
@@ -27,6 +29,7 @@ export class Connection {
     this.socket = socket
     socket.onopen = () => {
       this.retries = 0
+      socket.send(JSON.stringify({ t: 'hello', ticket: this.ticket }))
       this.on.state(true)
     }
     socket.onmessage = ({ data }) => this.later('in', () => {

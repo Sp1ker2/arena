@@ -19,7 +19,10 @@ func main() {
 	seconds, _ := strconv.Atoi(os.Getenv("MATCH_SECONDS"))
 	archive, err := game.OpenArchive(cmp.Or(os.Getenv("DATA_DIR"), "/data"))
 	if err == nil {
-		err = web.Serve(ctx, ":8000", game.NewLobby(ctx, archive, seconds).Handler())
+		lobby := game.NewLobby(ctx, archive, seconds)
+		err = web.Serve(ctx, ":8000", lobby.Handler())
+		stop()
+		lobby.Wait()
 	}
 	if err != nil {
 		slog.Error("stopped", "err", err)

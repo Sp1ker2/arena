@@ -63,18 +63,24 @@ func (r *recorder) add(in *[sim.Slots]sim.Input) {
 
 // Play runs a recorded match to the end.
 func Play(h Header, data []byte) (*sim.State, error) {
+	s, _, err := replay(h, data)
+	return s, err
+}
+
+// replay also returns the last buttons, to go on from there.
+func replay(h Header, data []byte) (*sim.State, [sim.Slots]sim.Input, error) {
 	s := sim.New(h.Seed)
 	var in [sim.Slots]sim.Input
 	for range h.Ticks {
 		if len(data) == 0 {
-			return nil, errors.New("the record is too short")
+			return nil, in, errors.New("the record is too short")
 		}
 		mask := data[0]
 		data = data[1:]
 		for i := range in {
 			if mask&(1<<i) != 0 {
 				if len(data) < 3 {
-					return nil, errors.New("the record is too short")
+					return nil, in, errors.New("the record is too short")
 				}
 				in[i] = sim.Input{Buttons: data[0], Aim: data[1], Lag: data[2]}
 				data = data[3:]
@@ -82,7 +88,7 @@ func Play(h Header, data []byte) (*sim.State, error) {
 		}
 		s.Step(&in)
 	}
-	return s, nil
+	return s, in, nil
 }
 
 const keep = 200

@@ -50,6 +50,7 @@ function receive(m: Message) {
   if (m.t === 'welcome') {
     world.reset(m.slot, m.tiles)
     slot.value = m.slot
+    connection.ticket = m.ticket ?? ''
     length = m.length
     over.value = null
     setNames(m.names)

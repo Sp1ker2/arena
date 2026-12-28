@@ -74,6 +74,40 @@ test('a broken connection comes back with the same player', async ({ page, conte
   await expect(page.locator('.scores')).toContainText('Стойкий', { timeout: 15_000 })
 })
 
+/** Counts connections and lets the test break them, as a tunnel or a lift does. */
+async function breakable(page: Page) {
+  await page.addInitScript(() => {
+    const Native = WebSocket
+    const w = window as unknown as { sockets: WebSocket[]; places: [number, string][] }
+    w.sockets = []
+    w.places = []
+    class Kept extends Native {
+      constructor(url: string) {
+        super(url)
+        w.sockets.push(this)
+        this.addEventListener('message', ({ data }) => {
+          const m = typeof data === 'string' && JSON.parse(data)
+          if (m?.t === 'welcome') w.places.push([m.slot, m.ticket])
+        })
+      }
+    }
+    window.WebSocket = Kept
+  })
+}
+const places = (page: Page) => page.evaluate(() => (window as unknown as { places: [number, string][] }).places)
+
+test('after a lost connection the player gets the same place and not a new one', async ({ page }) => {
+  await breakable(page)
+  await join(page, 'Вернулся')
+  const before = await places(page)
+  const [slot, ticket] = before.at(-1)!
+  expect(ticket).toMatch(/^\d+\.[A-Z0-9]{26}$/)
+  await page.evaluate(() => (window as unknown as { sockets: WebSocket[] }).sockets.at(-1)!.close())
+  await expect.poll(() => page.evaluate(() => (window as unknown as { sockets: WebSocket[] }).sockets.length)).toBe(2)
+  await expect.poll(async () => (await places(page)).length).toBeGreaterThan(before.length)
+  for (const now of (await places(page)).slice(before.length)) expect(now).toEqual([slot, ticket])
+})
+
 test('phone: thumbs work, nothing sticks out; the theme is kept', async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, colorScheme: 'light' })).newPage()
   await join(page, 'Палец')

@@ -15,7 +15,7 @@ export interface Snapshot {
 export interface Name { tick: number; slot: number; name: string; bot: boolean }
 export interface Score { slot: number; name: string; bot: boolean; score: number; kos: number; deaths: number }
 export type Message =
-  | { t: 'welcome'; slot: number; tiles: number[]; names: Name[]; length: number; room: number }
+  | { t: 'welcome'; slot: number; tiles: number[]; names: Name[]; length: number; room: number; ticket?: string }
   | { t: 'names'; names: Name[] }
   | { t: 'over'; id: string; scores: Score[]; next: number }
   | { t: 'pong' }

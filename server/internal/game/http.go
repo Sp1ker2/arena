@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ type Lobby struct {
 	mu      sync.Mutex
 	rooms   []*Room
 	counts  []int
+	wg      sync.WaitGroup
 	Archive *Archive
 }
 
@@ -35,13 +37,46 @@ func NewLobby(ctx context.Context, archive *Archive, seconds int) *Lobby {
 	if seconds <= 0 {
 		seconds = sim.Length / sim.Rate
 	}
-	return &Lobby{ctx: ctx, Archive: archive, length: seconds * sim.Rate}
+	l := &Lobby{ctx: ctx, Archive: archive, length: seconds * sim.Rate}
+	saved := archive.resumed()
+	for left := len(saved); left > 0; {
+		n := len(l.rooms) + 1
+		r := saved[n]
+		if r == nil {
+			r = NewRoom(n, archive) // was empty, but the numbers are in the tickets
+		} else {
+			left--
+		}
+		l.open(r)
+	}
+	return l
 }
 
-// enter finds a room with a place to play. People gather in the first rooms.
-func (l *Lobby) enter() (int, *Room) {
+// Wait returns when all matches are saved; cancel the context first.
+func (l *Lobby) Wait() {
+	l.mu.Lock() // no rooms are opened after this
+	l.mu.Unlock()
+	l.wg.Wait()
+}
+
+func (l *Lobby) open(r *Room) {
+	r.length = l.length
+	l.rooms, l.counts = append(l.rooms, r), append(l.counts, 0)
+	l.wg.Go(func() { r.Run(l.ctx) })
+}
+
+// enter finds a room with a place to play. People gather in the first rooms,
+// and those who come back go to the room that is on their ticket.
+func (l *Lobby) enter(room int) (int, *Room) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.ctx.Err() != nil {
+		return 0, nil
+	}
+	if room > 0 && room <= len(l.rooms) && l.counts[room-1] < maxInRoom {
+		l.counts[room-1]++
+		return room - 1, l.rooms[room-1]
+	}
 	for i, r := range l.rooms {
 		if l.counts[i] < sim.Slots {
 			l.counts[i]++
@@ -50,10 +85,9 @@ func (l *Lobby) enter() (int, *Room) {
 	}
 	if len(l.rooms) < maxRooms {
 		r := NewRoom(len(l.rooms)+1, l.Archive)
-		r.length = l.length
-		go r.Run(l.ctx)
-		l.rooms, l.counts = append(l.rooms, r), append(l.counts, 1)
-		return len(l.rooms) - 1, r
+		l.open(r)
+		l.counts[r.number-1]++
+		return r.number - 1, r
 	}
 	least := slices.Index(l.counts, slices.Min(l.counts))
 	if l.counts[least] >= maxInRoom {
@@ -140,7 +174,22 @@ func (l *Lobby) live(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(256)
-	n, room := l.enter()
+	// The first message tells if the person has already been here. The ticket is
+	// not in the address, so it does not get into logs.
+	greeting, stop := context.WithTimeout(r.Context(), 10*time.Second)
+	kind, data, err := conn.Read(greeting)
+	stop()
+	if err != nil {
+		return
+	}
+	var hello struct {
+		T      string `json:"t"`
+		Ticket string `json:"ticket"`
+	}
+	known := kind == websocket.MessageText && json.Unmarshal(data, &hello) == nil && hello.T == "hello"
+	number, ticket, _ := strings.Cut(hello.Ticket, ".")
+	wanted, _ := strconv.Atoi(number)
+	n, room := l.enter(wanted)
 	if room == nil {
 		conn.Close(websocket.StatusTryAgainLater, "full")
 		return
@@ -149,16 +198,18 @@ func (l *Lobby) live(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	c := &Client{out: make(chan []byte, 60), slot: -1}
-	room.do <- func() { room.add(c) }
+	room.do <- func() { room.add(c, ticket) }
 	defer func() { room.do <- func() { room.drop(c) } }()
 
 	go func() {
 		defer cancel()
 		window, count := time.Now(), 0
-		for {
-			kind, data, err := conn.Read(ctx)
-			if err != nil {
-				return
+		for first := !known; ; first = false {
+			if !first { // otherwise it is still in our hands
+				var err error
+				if kind, data, err = conn.Read(ctx); err != nil {
+					return
+				}
 			}
 			if time.Since(window) > time.Second {
 				window, count = time.Now(), 0

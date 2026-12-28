@@ -2,6 +2,7 @@ package game
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"testing"
@@ -21,7 +22,7 @@ func room(t *testing.T) *Room {
 
 func join(r *Room, name string) *Client {
 	c := &Client{out: make(chan []byte, 100_000)}
-	r.add(c)
+	r.add(c, "")
 	r.sit(c, name)
 	return c
 }
@@ -131,6 +132,10 @@ func TestPlacesOfPeopleAndBots(t *testing.T) {
 	}
 	for i, c := range all {
 		r.drop(c)
+		for s := range r.seats {
+			r.seats[s].held = min(r.seats[s].held, 1) // the time to come back is over
+		}
+		r.step()
 		r.step()
 		if people, bots := count(); people+bots < fillTo || people != max(0, 7-i) {
 			t.Fatal(i, people, bots)
@@ -151,6 +156,123 @@ func TestPlayerWhoWentAwayGivesThePlace(t *testing.T) {
 	}
 	if c.slot >= 0 || r.humans != 0 {
 		t.Fatal("still plays")
+	}
+}
+
+func TestALostPlayerComesBackToTheSamePlace(t *testing.T) {
+	r := room(t)
+	c := join(r, "Рита")
+	r.step()
+	slot, ticket := c.slot, r.seats[c.slot].ticket
+	r.state.Players[slot].Score = 7
+	r.drop(c)
+	for range hold - 1 {
+		r.step()
+	}
+	thief := &Client{out: make(chan []byte, 100)}
+	r.add(thief, "AAAAAAAAAAAAAAAAAAAAAAAAAA")
+	if thief.slot >= 0 {
+		t.Fatal("somebody has come with a wrong ticket")
+	}
+	back := &Client{out: make(chan []byte, 100)}
+	r.add(back, ticket)
+	r.step()
+	if back.slot != slot || back.name != "Рита" || r.state.Players[slot].Score < 7 || r.humans != 1 {
+		t.Fatal("another place", back.slot, slot, r.state.Players[slot].Score)
+	}
+	// The old connection can still hang when the new one is here.
+	again := &Client{out: make(chan []byte, 100)}
+	r.add(again, ticket)
+	if _, here := r.clients[back]; here || back.slot != -1 || again.slot != slot || r.humans != 1 {
+		t.Fatal("two people have one place")
+	}
+	r.drop(again)
+	for range hold + 1 {
+		r.step()
+	}
+	late := &Client{out: make(chan []byte, 100)}
+	if r.add(late, ticket); late.slot >= 0 || r.humans != 0 {
+		t.Fatal("the place was kept for ever")
+	}
+	leaves := join(r, "Уходит")
+	ticket = r.seats[leaves.slot].ticket
+	r.stand(leaves)
+	if r.add(late, ticket); late.slot >= 0 {
+		t.Fatal("whoever leaves does not keep the place")
+	}
+}
+
+func TestALostPlayerGivesWayToThoseWhoAreHere(t *testing.T) {
+	r := room(t)
+	var all []*Client
+	for range sim.Slots {
+		all = append(all, join(r, "x"))
+	}
+	r.drop(all[3])
+	if c := join(r, "Новый"); c.slot != 3 {
+		t.Fatal("no place for a new person", c.slot)
+	}
+}
+
+func TestAMatchGoesOnAfterARestart(t *testing.T) {
+	a, err := OpenArchive(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRoom(3, a) // the rooms before it were empty
+	c := join(r, "Лёва")
+	for step := range 700 {
+		c.queue = append(c.queue, input{uint32(step + 1), uint32(r.state.Tick), uint8(step/20*7) % 64, uint8(step)})
+		r.step()
+	}
+	hash, ticket, slot := r.state.Hash(), r.seats[c.slot].ticket, c.slot
+	if err := r.pause(); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	l := NewLobby(ctx, a, 40)
+	_, next := l.enter(3)
+	back := &Client{out: make(chan []byte, 100_000)}
+	done := make(chan struct{})
+	next.do <- func() {
+		defer close(done)
+		if next.state.Tick != 700 || next.state.Hash() != hash {
+			t.Error("another match", next.state.Tick)
+		}
+		if next.add(back, ticket); back.slot != slot || back.name != "Лёва" {
+			t.Error("another place", back.slot)
+		}
+		for next.resting == 0 {
+			next.step()
+		}
+	}
+	<-done
+	cancel()
+	l.Wait()
+	list := a.Last(5)
+	if len(list) != 1 || list[0].Ticks != 1200 {
+		t.Fatal("the match has not come to the end", list)
+	}
+	path, _ := a.File(list[0].ID)
+	data, _ := os.ReadFile(path)
+	_, record, _ := bytes.Cut(data, []byte("\n"))
+	if s, err := Play(list[0], record); err != nil || s.Hash() != list[0].Hash {
+		t.Fatal("the record is broken by the restart", err)
+	}
+	if again := a.resumed(); len(again) != 0 {
+		t.Fatal("a paused match is used twice")
+	}
+
+	// A record that does not lead to the same place is not used.
+	if err := a.pause(paused{Header: Header{Seed: 1, Ticks: 5, Hash: 1}, Room: 1, At: time.Now().UnixMilli()}, make([]byte, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.pause(paused{Room: 2, At: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again := a.resumed(); len(again) != 0 {
+		t.Fatal("a broken or an old match is used")
 	}
 }
 

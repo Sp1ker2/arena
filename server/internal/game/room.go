@@ -4,11 +4,15 @@ package game
 import (
 	"cmp"
 	"context"
+	crand "crypto/rand"
+	"crypto/subtle"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"slices"
+	"sync"
 	"time"
 
 	"arena/server/internal/sim"
@@ -20,6 +24,7 @@ const (
 	pause     = 9 * sim.Rate
 	queueMax  = 4 // more would mean that the hand is far from the screen
 	idle      = 60 * sim.Rate
+	hold      = 20 * sim.Rate // a lost player may come back to the same place
 )
 
 var botNames = []string{"Сугроб", "Пингвин Гоша", "Ледышка", "Метелица", "Валенок", "Снеговик", "Иней", "Шарфик", "Сосулька", "Дед Буран"}
@@ -46,7 +51,11 @@ type seat struct {
 	name   string
 	enter  bool
 	leave  bool
+	ticket string // whoever shows it gets this place back
+	held   int    // steps to wait for the player who has lost the connection
 }
+
+func (s *seat) taken() bool { return s.client != nil || s.bot != nil || s.held > 0 }
 
 type Room struct {
 	number  int
@@ -63,6 +72,7 @@ type Room struct {
 	rng     *rand.Rand
 	archive *Archive
 	humans  int
+	saving  sync.WaitGroup
 	length  int // steps in a match
 	spent   []time.Duration
 }
@@ -83,6 +93,10 @@ func (r *Room) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			if err := r.pause(); err != nil {
+				slog.Error("pause the match", "err", err)
+			}
+			r.saving.Wait()
 			for c := range r.clients {
 				r.drop(c)
 			}
@@ -109,7 +123,7 @@ func (r *Room) begin() {
 	r.inputs = [sim.Slots]sim.Input{}
 	r.events = nil
 	for i := range r.seats {
-		if s := &r.seats[i]; s.client != nil || s.bot != nil {
+		if s := &r.seats[i]; s.taken() {
 			s.enter, s.leave = true, false
 			r.named(i)
 		}
@@ -163,6 +177,10 @@ func (r *Room) press(i int) sim.Input {
 	s := &r.seats[i]
 	in := sim.Input{Aim: r.inputs[i].Aim}
 	switch {
+	case s.held > 0:
+		if s.held--; s.held == 0 {
+			r.free(i)
+		}
 	case s.bot != nil:
 		in = s.bot.think(r.state, i)
 	case s.client != nil:
@@ -209,19 +227,43 @@ func (r *Room) finish() {
 	header, data := *h, r.record.data
 	r.say(map[string]any{"t": "over", "id": h.ID, "scores": h.Scores, "next": pause / sim.Rate})
 	r.resting = pause
-	go func() {
+	r.saving.Go(func() {
 		if err := r.archive.Save(header, data); err != nil {
 			slog.Error("save match", "err", err)
 		}
-	}()
+	})
 }
 
 // --- people
 
-func (r *Room) add(c *Client) {
+func (r *Room) add(c *Client, ticket string) {
 	c.slot = -1
 	r.clients[c] = struct{}{}
+	r.back(c, ticket)
 	r.welcome(c)
+}
+
+// back gives a person the place that was lost together with the connection.
+func (r *Room) back(c *Client, ticket string) {
+	if ticket == "" {
+		return
+	}
+	for i := range r.seats {
+		s := &r.seats[i]
+		if subtle.ConstantTimeCompare([]byte(s.ticket), []byte(ticket)) != 1 {
+			continue
+		}
+		old := s.client // the server may not know yet that it is lost
+		if old == nil {
+			r.humans++
+		}
+		c.slot, c.name, s.client, s.held = i, s.name, c, 0
+		if old != nil {
+			old.slot = -1
+			r.drop(old)
+		}
+		return
+	}
 }
 
 // sit gives the place of a bot or a free one.
@@ -231,18 +273,25 @@ func (r *Room) sit(c *Client, name string) {
 	}
 	free, playing := -1, 0
 	for i, s := range r.seats {
-		if s.client != nil || s.bot != nil {
+		if s.taken() {
 			playing++
 		}
-		if s.client == nil && (free < 0 || r.seats[free].bot == nil && s.bot != nil && playing >= fillTo) {
+		if s.client == nil && s.held == 0 && (free < 0 || r.seats[free].bot == nil && s.bot != nil && playing >= fillTo) {
 			free = i
+		}
+	}
+	if free < 0 { // whoever is here goes before those who are not
+		for i, s := range r.seats {
+			if s.held > 0 && (free < 0 || s.held < r.seats[free].held) {
+				free = i
+			}
 		}
 	}
 	if free < 0 {
 		return
 	}
 	c.slot, c.name, c.queue, c.last, c.quiet = free, name, nil, input{}, 0
-	r.seats[free] = seat{client: c, name: name, enter: true}
+	r.seats[free] = seat{client: c, name: name, enter: true, ticket: crand.Text()}
 	r.humans++
 	r.named(free)
 	r.welcome(c)
@@ -256,10 +305,17 @@ func (r *Room) stand(c *Client) {
 	i := c.slot
 	c.slot = -1
 	r.humans--
+	r.free(i)
+	if _, here := r.clients[c]; here {
+		r.welcome(c)
+	}
+}
+
+func (r *Room) free(i int) {
 	r.seats[i] = seat{leave: true}
 	n := 0
 	for _, s := range r.seats {
-		if s.client != nil || s.bot != nil {
+		if s.taken() {
 			n++
 		}
 	}
@@ -268,15 +324,17 @@ func (r *Room) stand(c *Client) {
 		r.named(i)
 	}
 	r.names()
-	if _, here := r.clients[c]; here {
-		r.welcome(c)
-	}
 }
 
 func (r *Room) drop(c *Client) {
 	if _, ok := r.clients[c]; ok {
 		delete(r.clients, c)
-		r.stand(c)
+		if c.slot >= 0 {
+			s := &r.seats[c.slot]
+			s.client, s.held = nil, hold
+			c.slot = -1
+			r.humans--
+		}
 		close(c.out)
 	}
 }
@@ -288,13 +346,21 @@ func (r *Room) welcome(c *Client) {
 	for i, t := range r.tiles {
 		tiles[i] = int(t)
 	}
-	r.to(c, encode(map[string]any{"t": "welcome", "slot": c.slot, "tiles": tiles, "names": r.list(), "length": r.length, "room": r.number}))
+	r.to(c, encode(map[string]any{"t": "welcome", "slot": c.slot, "tiles": tiles, "names": r.list(), "length": r.length, "room": r.number, "ticket": r.ticket(c)}))
+}
+
+// ticket tells only the player's own one. The number is of the room.
+func (r *Room) ticket(c *Client) string {
+	if c.slot < 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d.%s", r.number, r.seats[c.slot].ticket)
 }
 
 func (r *Room) list() []Name {
 	out := []Name{}
 	for i, s := range r.seats {
-		if s.client != nil || s.bot != nil {
+		if s.taken() {
 			out = append(out, Name{0, i, s.name, s.bot != nil})
 		}
 	}
