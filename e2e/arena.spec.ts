@@ -83,7 +83,7 @@ test('phone: thumbs work, nothing sticks out; the theme is kept', async ({ brows
     const box = (await b.boundingBox())!
     expect(box.x + box.width).toBeLessThanOrEqual(360)
   }
-  await page.getByRole('button', { name: 'Ночь' }).click()
+  await page.getByRole('switch', { name: 'Тёмная тема' }).click()
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
@@ -106,4 +106,14 @@ test('the browser plays a finished match again with the same result', async ({ p
   const half = Math.round(Number(await slider.getAttribute('max')) / 2)
   await slider.fill(String(half))
   await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(half)
+})
+
+test('the menu never covers the buttons', async ({ page }) => {
+  await page.goto('/')
+  for (const [width, height] of [[320, 640], [390, 844], [844, 390], [768, 1024], [1024, 768], [2560, 1440]] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(page.getByRole('button', { name: 'Играть' })).toBeInViewport({ ratio: 1 })
+    // A trial click fails if something lies over the button.
+    for (const b of await page.locator('nav button').all()) await b.click({ trial: true, timeout: 3000 })
+  }
 })

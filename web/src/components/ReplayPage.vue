@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RATE } from '../sim/sim'
-import { dark, toggleTheme } from '../theme'
+import { dark } from '../theme'
 import { Replay } from '../view/replay'
 import { Scene } from '../view/scene'
+import SnowSwitch from './SnowSwitch.vue'
 import ScoreList from './ScoreList.vue'
 
 const props = defineProps<{ id: string }>()
@@ -73,7 +74,7 @@ function toggle() {
     <h1 class="sr">Повтор матча</h1>
     <canvas ref="canvas" aria-label="Запись матча"></canvas>
     <div v-if="rows.length" class="card scores"><ScoreList :rows="rows" /></div>
-    <nav><a class="small" href="/">Играть самому</a><button type="button" class="small" @click="toggleTheme">{{ dark ? 'День' : 'Ночь' }}</button></nav>
+    <nav><a class="small" href="/">Играть самому</a><SnowSwitch /></nav>
     <section v-if="replay" class="card bar" aria-label="Запись">
       <button type="button" class="big" @click="toggle">{{ playing ? 'Пауза' : 'Играть' }}</button>
       <label><span>{{ clock(at) }} из {{ clock(replay.header.ticks) }}</span>

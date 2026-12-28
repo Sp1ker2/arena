@@ -4,11 +4,12 @@ import { Connection } from '../net/connection'
 import { decode, encodeInput, type Message, type Name, type Score } from '../net/protocol'
 import { World, type Tricks } from '../net/world'
 import { RATE } from '../sim/sim'
-import { dark, recall, remember, toggleTheme } from '../theme'
+import { dark, recall, remember } from '../theme'
 import { Controls, type Stick } from '../view/controls'
 import { Scene } from '../view/scene'
 import { Sound } from '../view/sound'
 import NetLab from './NetLab.vue'
+import SnowSwitch from './SnowSwitch.vue'
 import ScoreList from './ScoreList.vue'
 
 const canvas = useTemplateRef('canvas')
@@ -156,7 +157,7 @@ if (import.meta.env.DEV) Object.assign(window, { world })
       <button v-if="slot >= 0" type="button" class="small" @click="leave">Выйти</button>
       <button type="button" class="small" :aria-pressed="lab" @click="lab = !lab">Плохая связь</button>
       <button type="button" class="small" @click="mute = !mute">{{ mute ? 'Звук выключен' : 'Звук включён' }}</button>
-      <button type="button" class="small" @click="toggleTheme">{{ dark ? 'День' : 'Ночь' }}</button>
+      <SnowSwitch />
     </nav>
     <NetLab v-if="lab" v-model:delay="delay" v-model:jitter="jitter" v-model:tricks="tricks" class="lab" :ping="hud.ping" :correction="hud.correction" @close="lab = false" />
 
@@ -207,7 +208,7 @@ canvas.playing { cursor: crosshair; }
 .top { position: absolute; left: 14px; top: 14px; display: grid; gap: 10px; width: 190px; pointer-events: none; }
 .clock { width: fit-content; padding: 7px 14px; font: 24px/1 'Rubik Mono One', sans-serif; }
 .scores { padding: 8px 12px; }
-nav { position: absolute; right: 14px; top: 14px; display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+nav { align-items: center; position: absolute; right: 14px; top: 14px; display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
 nav .small[aria-pressed='true'] { background: var(--hot); color: var(--on-hot); }
 .lab { position: absolute; right: 14px; top: 68px; z-index: 2; }
 .centre { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: min(440px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow: auto; padding: 26px; display: grid; gap: 14px; }
@@ -244,5 +245,24 @@ a { color: inherit; }
   .lab { top: 90px; right: 8px; }
   .gear { left: auto; right: 14px; bottom: 26px; justify-content: end; }
   h1 { font-size: 42px; }
+  .start { top: auto; bottom: 14px; translate: -50% 0; }
+}
+@media (max-width: 400px) {
+  .start { padding: 18px; gap: 11px; }
+  .start h1 { font-size: 34px; }
+  .start form { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .centre { animation: drop .6s cubic-bezier(.3, 1.5, .5, 1) backwards; }
+  .start h1 { animation: shiver 5s 1s infinite; }
+  .ice { animation: freeze .3s cubic-bezier(.3, 1.8, .5, 1); }
+}
+@keyframes drop { from { transform: translateY(-110vh) rotate(-4deg); } }
+@keyframes shiver { 0%, 92%, 100% { transform: none; } 94%, 98% { transform: translateX(-3px) rotate(-.6deg); } 96% { transform: translateX(3px) rotate(.6deg); } }
+@keyframes freeze { from { opacity: 0; transform: scale(1.6); } }
+/* A phone on its side: the menu stands under the buttons, not on them. */
+@media (max-height: 520px) and (min-width: 561px) {
+  .centre { top: auto; bottom: 10px; translate: -50% 0; max-height: calc(100dvh - 78px); padding: 14px 20px; gap: 8px; width: min(440px, calc(100vw - 440px)); min-width: 330px; left: calc(50% + 60px); }
+  .centre h1 { font-size: 32px; }
 }
 </style>
