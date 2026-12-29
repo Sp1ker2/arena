@@ -6,20 +6,20 @@ const props = defineProps<{ replay?: boolean }>()
 const part = computed(() => (state.total ? Math.min(1, state.loaded / state.total) : 0))
 const says = computed(() => {
   if (props.replay) return ''
-  if (state.stage === 'old') return 'Этот браузер слишком старый для игры. Обновите его или откройте в другом.'
-  if (state.stage === 'failed') return 'Игра не загрузилась. Проверьте интернет, пробуем ещё раз…'
+  if (state.stage === 'old') return 'Цей браузер застарий для гри. Оновіть його або відкрийте гру в іншому.'
+  if (state.stage === 'failed') return 'Гра не завантажилася. Перевірте інтернет, пробуємо ще раз…'
   if (state.stage === 'ready') return ''
-  return part.value ? `Загружаем игру: ${Math.round(part.value * 100)}% из ${(state.total / 1e6).toFixed(1).replace('.', ',')} МБ` : 'Загружаем игру…'
+  return part.value ? `Завантажуємо гру: ${Math.round(part.value * 100)}% з ${(state.total / 1e6).toFixed(1).replace('.', ',')} МБ` : 'Завантажуємо гру…'
 })
 </script>
 
 <template>
   <p class="soft demo">
     <span v-if="says" role="status">{{ says }}</span>
-    <span v-else>Работает в вашем браузере, без сервера.</span>
-    <a href="https://sp1ker2.github.io/" target="_top">Все проекты</a>
-    <a href="https://github.com/Sp1ker2/arena">Как это сделано</a>
-    <progress v-if="says && state.stage === 'start'" :value="part" aria-label="Загрузка"></progress>
+    <span v-else>Працює у вашому браузері, без сервера.</span>
+    <a href="https://sp1ker2.github.io/" target="_top">Усі проєкти</a>
+    <a href="https://github.com/Sp1ker2/arena">Як це зроблено</a>
+    <progress v-if="says && state.stage === 'start'" :value="part" aria-label="Завантаження"></progress>
   </p>
 </template>
 

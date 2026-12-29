@@ -4,7 +4,7 @@ import { dark, toggleTheme } from '../theme'
 
 <template>
   <!-- A snowball rolls from the day into the night. -->
-  <button type="button" role="switch" aria-label="Тёмная тема" title="Тёмная тема" :aria-checked="dark" @click="toggleTheme">
+  <button type="button" role="switch" aria-label="Темна тема" title="Темна тема" :aria-checked="dark" @click="toggleTheme">
     <svg viewBox="0 0 68 34" aria-hidden="true">
       <circle class="sun" cx="52" cy="13" r="6" />
       <g class="stars"><circle cx="13" cy="9" r="1.6" /><circle cx="24" cy="15" r="1.2" /><circle cx="31" cy="7" r="1.4" /></g>

@@ -146,61 +146,61 @@ watch(mute, (m) => {
   remember('arena-mute', m ? '1' : '')
 })
 const winner = (m: { scores: Score[] }) => m.scores[0]
-const time = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' })
+const time = new Intl.DateTimeFormat('uk', { hour: '2-digit', minute: '2-digit' })
 if (import.meta.env.DEV) Object.assign(window, { world })
 </script>
 
 <template>
   <main>
-    <canvas ref="canvas" :class="{ playing: slot >= 0 }" aria-label="Поле игры"></canvas>
+    <canvas ref="canvas" :class="{ playing: slot >= 0 }" aria-label="Поле гри"></canvas>
 
     <aside class="top" :class="{ faint: under === 'left' }">
-      <p class="clock card" aria-label="До конца матча">{{ clock }}</p>
+      <p class="clock card" aria-label="До кінця матчу">{{ clock }}</p>
       <div class="card scores"><ScoreList :rows="hud.rows" :me="slot" /></div>
     </aside>
     <nav :class="{ faint: under === 'right' }">
-      <button v-if="slot >= 0" type="button" class="small" @click="leave">Выйти</button>
-      <button type="button" class="small" :aria-pressed="lab" @click="lab = !lab">Плохая связь</button>
-      <button type="button" class="small" @click="mute = !mute">{{ mute ? 'Звук выключен' : 'Звук включён' }}</button>
+      <button v-if="slot >= 0" type="button" class="small" @click="leave">Вийти</button>
+      <button type="button" class="small" :aria-pressed="lab" @click="lab = !lab">Поганий зв’язок</button>
+      <button type="button" class="small" @click="mute = !mute">{{ mute ? 'Звук вимкнено' : 'Звук увімкнено' }}</button>
       <SnowSwitch />
     </nav>
     <NetLab v-if="lab" v-model:delay="delay" v-model:jitter="jitter" v-model:tricks="tricks" class="lab" :ping="hud.ping" :correction="hud.correction" @close="lab = false" />
 
     <section v-if="over" class="centre card" aria-live="polite">
-      <h2>{{ over.scores[0]?.slot === slot ? 'Вы победили!' : `Победа: ${over.scores[0]?.name}` }}</h2>
+      <h2>{{ over.scores[0]?.slot === slot ? 'Ви перемогли!' : `Перемога: ${over.scores[0]?.name}` }}</h2>
       <ScoreList :rows="over.scores" :me="slot" />
-      <p class="soft">Следующий матч через {{ over.next }} с</p>
-      <a class="small" :href="`${home}match/${over.id}`">Посмотреть повтор</a>
+      <p class="soft">Наступний матч через {{ over.next }} с</p>
+      <a class="small" :href="`${home}match/${over.id}`">Переглянути повтор</a>
     </section>
     <section v-else-if="slot < 0" class="centre card start">
       <h1>Арена</h1>
-      <p>Снежки на льду. Матч уже идёт, {{ demo ? 'соперники здесь боты, один' : 'один из пингвинов' }} уступит вам место.</p>
+      <p>Сніжки на льоду. Матч уже триває, {{ demo ? 'суперники тут боти, один' : 'один із пінгвінів' }} поступиться вам місцем.</p>
       <form @submit.prevent="play">
-        <input v-model="name" maxlength="16" placeholder="Ваше имя" aria-label="Ваше имя" autocomplete="nickname" />
-        <button type="submit" class="big" :disabled="!online">Играть</button>
+        <input v-model="name" maxlength="16" placeholder="Ваше ім’я" aria-label="Ваше ім’я" autocomplete="nickname" />
+        <button type="submit" class="big" :disabled="!online">Грати</button>
       </form>
-      <p class="soft keys">{{ touch ? 'Левый палец двигает, правый целится и бросает.' : 'WASD — бежать, мышь — целиться и бросать, Shift — рывок.' }}</p>
+      <p class="soft keys">{{ touch ? 'Лівий палець рухає, правий цілиться й кидає.' : 'WASD — бігти, миша — цілитися й кидати, Shift — ривок.' }}</p>
       <details v-if="matches.length">
-        <summary>Повторы матчей</summary>
+        <summary>Повтори матчів</summary>
         <ul>
-          <li v-for="m in matches" :key="m.id"><a :href="`${home}match/${m.id}`">{{ time.format(m.time) }}</a> победа: {{ winner(m)?.name }}, {{ winner(m)?.score }}</li>
+          <li v-for="m in matches" :key="m.id"><a :href="`${home}match/${m.id}`">{{ time.format(m.time) }}</a> перемога: {{ winner(m)?.name }}, {{ winner(m)?.score }}</li>
         </ul>
       </details>
       <component :is="DemoLine" v-if="DemoLine" />
-      <a v-else class="soft" href="https://github.com/Sp1ker2/arena">Как это сделано</a>
+      <a v-else class="soft" href="https://github.com/Sp1ker2/arena">Як це зроблено</a>
     </section>
     <template v-else>
-      <p v-if="hud.frozen" class="ice" role="status">Вас заморозили. Оттаете через {{ Math.ceil(hud.frozen / 30) }}</p>
+      <p v-if="hud.frozen" class="ice" role="status">Вас заморозили. Відтанете через {{ Math.ceil(hud.frozen / 30) }}</p>
       <div class="gear">
-        <span v-if="hud.big" class="card">Большие снежки: {{ hud.big }}</span><span v-if="hud.triple" class="card">Тройные: {{ hud.triple }}</span><span v-if="hud.fast" class="card">Коньки</span>
-        <button v-if="touch" type="button" class="big dash" :disabled="hud.dash > 0" @pointerdown.prevent="controls.dash()">Рывок</button>
-        <span v-else class="card dashbar" :class="{ ready: !hud.dash }"><i :style="{ transform: `scaleX(${1 - hud.dash / 60})` }"></i><b>Рывок</b></span>
+        <span v-if="hud.big" class="card">Великі сніжки: {{ hud.big }}</span><span v-if="hud.triple" class="card">Потрійні: {{ hud.triple }}</span><span v-if="hud.fast" class="card">Ковзани</span>
+        <button v-if="touch" type="button" class="big dash" :disabled="hud.dash > 0" @pointerdown.prevent="controls.dash()">Ривок</button>
+        <span v-else class="card dashbar" :class="{ ready: !hud.dash }"><i :style="{ transform: `scaleX(${1 - hud.dash / 60})` }"></i><b>Ривок</b></span>
       </div>
       <template v-for="s in [sticks.left, sticks.right]" :key="s?.id">
         <div v-if="s" class="stick" :style="{ left: s.from[0] + 'px', top: s.from[1] + 'px' }"><i :style="{ translate: `${s.x}px ${s.y}px` }"></i></div>
       </template>
     </template>
-    <p v-if="!online && !(demo && slot < 0)" class="lost card" role="status">Соединяемся…</p>
+    <p v-if="!online && !(demo && slot < 0)" class="lost card" role="status">З’єднуємося…</p>
   </main>
 </template>
 

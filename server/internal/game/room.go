@@ -28,7 +28,7 @@ const (
 	hold      = 20 * sim.Rate // a lost player may come back to the same place
 )
 
-var botNames = []string{"Сугроб", "Пингвин Гоша", "Ледышка", "Метелица", "Валенок", "Снеговик", "Иней", "Шарфик", "Сосулька", "Дед Буран"}
+var botNames = []string{"Кучугура", "Пінгвін Гриць", "Крижинка", "Хуртовина", "Валянок", "Сніговик", "Іній", "Шалик", "Бурулька", "Дід Буревій"}
 
 type input struct {
 	seq, view uint32

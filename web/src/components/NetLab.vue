@@ -7,22 +7,22 @@ const jitter = defineModel<number>('jitter', { required: true })
 const tricks = defineModel<Tricks>('tricks', { required: true })
 defineEmits<{ close: [] }>()
 const list: [keyof Tricks, string, string][] = [
-  ['predict', 'Предсказание', 'Ваш пингвин двигается сразу, не дожидаясь сервера.'],
-  ['smooth', 'Сглаживание', 'Остальные показаны чуть в прошлом, зато без рывков.'],
-  ['rewind', 'Перемотка', 'Сервер проверяет бросок по тому, что видели вы.'],
-  ['ghost', 'Тень сервера', 'Пунктир: где вы сейчас для сервера.'],
+  ['predict', 'Передбачення', 'Ваш пінгвін рухається одразу, не чекаючи на сервер.'],
+  ['smooth', 'Згладжування', 'Решту показано трохи в минулому, зате без ривків.'],
+  ['rewind', 'Перемотування', 'Сервер перевіряє кидок за тим, що бачили ви.'],
+  ['ghost', 'Тінь сервера', 'Пунктир: де ви зараз для сервера.'],
 ]
 </script>
 
 <template>
-  <section class="card" aria-label="Плохая связь">
-    <h2>Плохая связь</h2>
-    <p class="soft">Испортите связь и выключайте приёмы по одному: станет видно, зачем каждый нужен.</p>
-    <label class="range"><span>Задержка</span><b>+{{ delay }} мс</b><input v-model.number="delay" type="range" min="0" max="400" step="20" /></label>
-    <label class="range"><span>Неровность</span><b>до {{ jitter }} мс</b><input v-model.number="jitter" type="range" min="0" max="120" step="10" /></label>
+  <section class="card" aria-label="Поганий зв’язок">
+    <h2>Поганий зв’язок</h2>
+    <p class="soft">Зіпсуйте зв’язок і вимикайте прийоми по одному: стане видно, навіщо потрібен кожен.</p>
+    <label class="range"><span>Затримка</span><b>+{{ delay }} мс</b><input v-model.number="delay" type="range" min="0" max="400" step="20" /></label>
+    <label class="range"><span>Нестабільність</span><b>до {{ jitter }} мс</b><input v-model.number="jitter" type="range" min="0" max="120" step="10" /></label>
     <label v-for="[id, name, text] in list" :key="id" class="check"><input type="checkbox" :checked="tricks[id]" @change="tricks = { ...tricks, [id]: !tricks[id] }" /><span><b>{{ name }}</b><br /><span class="soft">{{ text }}</span></span></label>
-    <p class="now">Туда и обратно {{ ping }} мс. Последняя поправка {{ correction.toFixed(1) }} точки.</p>
-    <button type="button" class="small" @click="$emit('close')">Закрыть</button>
+    <p class="now">Туди й назад {{ ping }} мс. Остання поправка {{ correction.toFixed(1) }} точки.</p>
+    <button type="button" class="small" @click="$emit('close')">Закрити</button>
   </section>
 </template>
 

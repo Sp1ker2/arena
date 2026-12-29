@@ -119,7 +119,7 @@ func cleanName(s string) string {
 		return c
 	}, s))
 	if s == "" {
-		return "Без имени"
+		return "Без імені"
 	}
 	return string([]rune(s)[:min(16, len([]rune(s)))])
 }

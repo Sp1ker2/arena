@@ -98,7 +98,7 @@ func main() {
 	for i := range players {
 		all.Go(func() {
 			time.Sleep(time.Duration(rand.IntN(1500)) * time.Millisecond)
-			players[i].err = players[i].play(ctx, *url, fmt.Sprint("Гость ", i+1))
+			players[i].err = players[i].play(ctx, *url, fmt.Sprint("Гість ", i+1))
 		})
 	}
 	time.Sleep(time.Duration(*seconds-1) * time.Second)
