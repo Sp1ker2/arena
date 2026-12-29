@@ -5,4 +5,5 @@ import './style.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 
+if (import.meta.env.VITE_DEMO) (await import('./demo/start')).start()
 createApp(App).mount('#app')

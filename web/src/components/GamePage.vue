@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { Connection } from '../net/connection'
 import { decode, encodeInput, type Message, type Name, type Score } from '../net/protocol'
 import { World, type Tricks } from '../net/world'
@@ -12,6 +12,10 @@ import NetLab from './NetLab.vue'
 import SnowSwitch from './SnowSwitch.vue'
 import ScoreList from './ScoreList.vue'
 
+// Only in the version that works without a server.
+const demo = !!import.meta.env.VITE_DEMO
+const DemoLine = import.meta.env.VITE_DEMO ? defineAsyncComponent(() => import('../demo/DemoLine.vue')) : null
+const home = import.meta.env.BASE_URL
 const canvas = useTemplateRef('canvas')
 const name = ref(recall('arena-name'))
 const online = ref(false)
@@ -166,11 +170,11 @@ if (import.meta.env.DEV) Object.assign(window, { world })
       <h2>{{ over.scores[0]?.slot === slot ? 'Вы победили!' : `Победа: ${over.scores[0]?.name}` }}</h2>
       <ScoreList :rows="over.scores" :me="slot" />
       <p class="soft">Следующий матч через {{ over.next }} с</p>
-      <a class="small" :href="`/match/${over.id}`">Посмотреть повтор</a>
+      <a class="small" :href="`${home}match/${over.id}`">Посмотреть повтор</a>
     </section>
     <section v-else-if="slot < 0" class="centre card start">
       <h1>Арена</h1>
-      <p>Снежки на льду. Матч уже идёт, один из пингвинов уступит вам место.</p>
+      <p>Снежки на льду. Матч уже идёт, {{ demo ? 'соперники здесь боты, один' : 'один из пингвинов' }} уступит вам место.</p>
       <form @submit.prevent="play">
         <input v-model="name" maxlength="16" placeholder="Ваше имя" aria-label="Ваше имя" autocomplete="nickname" />
         <button type="submit" class="big" :disabled="!online">Играть</button>
@@ -179,10 +183,11 @@ if (import.meta.env.DEV) Object.assign(window, { world })
       <details v-if="matches.length">
         <summary>Повторы матчей</summary>
         <ul>
-          <li v-for="m in matches" :key="m.id"><a :href="`/match/${m.id}`">{{ time.format(m.time) }}</a> победа: {{ winner(m)?.name }}, {{ winner(m)?.score }}</li>
+          <li v-for="m in matches" :key="m.id"><a :href="`${home}match/${m.id}`">{{ time.format(m.time) }}</a> победа: {{ winner(m)?.name }}, {{ winner(m)?.score }}</li>
         </ul>
       </details>
-      <a class="soft" href="https://github.com/Sp1ker2/arena">Как это сделано</a>
+      <component :is="DemoLine" v-if="DemoLine" />
+      <a v-else class="soft" href="https://github.com/Sp1ker2/arena">Как это сделано</a>
     </section>
     <template v-else>
       <p v-if="hud.frozen" class="ice" role="status">Вас заморозили. Оттаете через {{ Math.ceil(hud.frozen / 30) }}</p>
@@ -195,7 +200,7 @@ if (import.meta.env.DEV) Object.assign(window, { world })
         <div v-if="s" class="stick" :style="{ left: s.from[0] + 'px', top: s.from[1] + 'px' }"><i :style="{ translate: `${s.x}px ${s.y}px` }"></i></div>
       </template>
     </template>
-    <p v-if="!online" class="lost card" role="status">Соединяемся…</p>
+    <p v-if="!online && !(demo && slot < 0)" class="lost card" role="status">Соединяемся…</p>
   </main>
 </template>
 
@@ -249,7 +254,7 @@ a { color: inherit; }
   .start { top: auto; bottom: 14px; translate: -50% 0; }
 }
 @media (max-width: 400px) {
-  .start { padding: 18px; gap: 11px; }
+  .start { padding: 18px; gap: 11px; max-height: calc(100dvh - 162px); } /* the buttons above stay free */
   .start h1 { font-size: 34px; }
   .start form { grid-template-columns: minmax(0, 1fr); }
 }

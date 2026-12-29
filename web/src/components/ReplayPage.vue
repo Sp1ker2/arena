@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RATE } from '../sim/sim'
 import { dark } from '../theme'
 import { Replay } from '../view/replay'
@@ -8,9 +8,16 @@ import SnowSwitch from './SnowSwitch.vue'
 import ScoreList from './ScoreList.vue'
 
 const props = defineProps<{ id: string }>()
+// Only in the version that works without a server.
+const demo = !!import.meta.env.VITE_DEMO
+const DemoLine = import.meta.env.VITE_DEMO ? defineAsyncComponent(() => import('../demo/DemoLine.vue')) : null
+const home = import.meta.env.BASE_URL
 const canvas = useTemplateRef('canvas')
 const replay = shallowRef<Replay | null>(null)
 const problem = ref('')
+const how = demo
+  ? 'Проверено: матч сыгран заново по правилам на TypeScript, и итог тот же, что получился у правил на Go.'
+  : 'Проверено: браузер сыграл матч заново и пришёл к тому же итогу, что и сервер.'
 const checked = ref<boolean | null>(null)
 const at = ref(0)
 const speed = ref(1)
@@ -35,7 +42,7 @@ onMounted(async () => {
   try {
     replay.value = await Replay.load(props.id)
   } catch {
-    problem.value = 'Такого матча нет. Мы храним последние двести.'
+    problem.value = demo ? 'Такого матча нет. Здесь матчи хранит только тот браузер, в котором их сыграли, последние двадцать.' : 'Такого матча нет. Мы храним последние двести.'
     return
   }
   checked.value = replay.value.verify()
@@ -73,7 +80,7 @@ function toggle() {
 }
 
 async function share() {
-  const link = `${location.origin}/match/${props.id}#${Math.floor(at.value / RATE)}`
+  const link = `${location.origin}${home}match/${props.id}#${Math.floor(at.value / RATE)}`
   try {
     await navigator.clipboard.writeText(link)
     copied.value = 'Скопировано'
@@ -101,14 +108,15 @@ onBeforeUnmount(() => removeEventListener('keydown', keys))
     <h1 class="sr">Повтор матча</h1>
     <canvas ref="canvas" aria-label="Запись матча"></canvas>
     <div v-if="rows.length" class="card scores"><ScoreList :rows="rows" /></div>
-    <nav><a class="small" href="/">Играть самому</a><SnowSwitch /></nav>
+    <nav><a class="small" :href="home">Играть самому</a><SnowSwitch /></nav>
     <section v-if="replay" class="card bar" aria-label="Запись">
       <button type="button" class="big" @click="toggle">{{ playing ? 'Пауза' : 'Играть' }}</button>
       <label><span>{{ clock(at) }} из {{ clock(replay.header.ticks) }}</span>
         <input type="range" min="0" :max="replay.header.ticks" :value="at" aria-label="Время матча" @input="seek(+($event.target as HTMLInputElement).value)" /></label>
       <button v-for="s in [1, 2, 4]" :key="s" type="button" class="small" :aria-pressed="speed === s" @click="speed = s">×{{ s }}</button>
       <button type="button" class="small" @click="share"><span aria-live="polite">{{ copied || 'Ссылка на этот момент' }}</span></button>
-      <p class="soft">{{ checked ? 'Проверено: браузер сыграл матч заново и пришёл к тому же итогу, что и сервер.' : 'Итог не совпал с сервером!' }}</p>
+      <p class="soft">{{ checked ? how : 'Итог не совпал с сервером!' }}</p>
+      <component :is="DemoLine" v-if="DemoLine" replay />
     </section>
     <section v-if="problem" class="card bar" role="alert"><p>{{ problem }}</p></section>
   </main>
