@@ -30,8 +30,9 @@ async function code() {
   return new Response(response.body.pipeThrough(counter).pipeThrough(new DecompressionStream('gzip')), { headers: { 'Content-Type': 'application/wasm' } })
 }
 
-self.onmessage = ({ data, origin }) => {
-  if (origin) return // the page that has started this thread has none, anybody else has
+self.onmessage = (event) => {
+  if (event.origin !== '') return // the page that has started this thread has none, anybody else has
+  const { data } = event
   if ('open' in data) self.arena.open(data.open)
   else if ('close' in data) self.arena.close(data.close)
   else if ('hold' in data) self.arena.hold(data.hold)
