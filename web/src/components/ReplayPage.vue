@@ -15,6 +15,7 @@ const checked = ref<boolean | null>(null)
 const at = ref(0)
 const speed = ref(1)
 const playing = ref(true)
+const copied = ref('')
 const rows = ref<{ slot: number; name: string; score: number }[]>([])
 const clock = (tick: number) => `${Math.floor(tick / RATE / 60)}:${String(Math.floor(tick / RATE) % 60).padStart(2, '0')}`
 
@@ -38,6 +39,9 @@ onMounted(async () => {
     return
   }
   checked.value = replay.value.verify()
+  // A link to a moment, as #45: seconds from the beginning.
+  const start = /^#(\d{1,5})$/.exec(location.hash)?.[1]
+  if (start) seek(Math.min(Number(start) * RATE, replay.value.header.ticks))
   let last = performance.now()
   const step = 1000 / RATE
   const loop = (now: number) => {
@@ -67,6 +71,29 @@ function toggle() {
   if (!playing.value && at.value >= replay.value!.header.ticks) seek(0)
   playing.value = !playing.value
 }
+
+async function share() {
+  const link = `${location.origin}/match/${props.id}#${Math.floor(at.value / RATE)}`
+  try {
+    await navigator.clipboard.writeText(link)
+    copied.value = 'Скопировано'
+  } catch {
+    copied.value = 'Браузер не разрешил'
+  }
+  setTimeout(() => (copied.value = ''), 2000)
+}
+
+/** Space and arrows, as in any player. Buttons and the slider have their own keys. */
+function keys(e: KeyboardEvent) {
+  if (!replay.value || e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest('button, input, a')) return
+  if (e.code === 'Space') toggle()
+  else if (e.code === 'ArrowLeft') seek(Math.max(0, at.value - 5 * RATE))
+  else if (e.code === 'ArrowRight') seek(Math.min(replay.value.header.ticks, at.value + 5 * RATE))
+  else return
+  e.preventDefault()
+}
+onMounted(() => addEventListener('keydown', keys))
+onBeforeUnmount(() => removeEventListener('keydown', keys))
 </script>
 
 <template>
@@ -80,6 +107,7 @@ function toggle() {
       <label><span>{{ clock(at) }} из {{ clock(replay.header.ticks) }}</span>
         <input type="range" min="0" :max="replay.header.ticks" :value="at" aria-label="Время матча" @input="seek(+($event.target as HTMLInputElement).value)" /></label>
       <button v-for="s in [1, 2, 4]" :key="s" type="button" class="small" :aria-pressed="speed === s" @click="speed = s">×{{ s }}</button>
+      <button type="button" class="small" @click="share"><span aria-live="polite">{{ copied || 'Ссылка на этот момент' }}</span></button>
       <p class="soft">{{ checked ? 'Проверено: браузер сыграл матч заново и пришёл к тому же итогу, что и сервер.' : 'Итог не совпал с сервером!' }}</p>
     </section>
     <section v-if="problem" class="card bar" role="alert"><p>{{ problem }}</p></section>
@@ -92,7 +120,7 @@ canvas { display: block; width: 100%; height: 100%; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .scores { position: absolute; left: 14px; top: 14px; width: 190px; padding: 8px 12px; }
 nav { position: absolute; right: 14px; top: 14px; display: flex; gap: 8px; }
-.bar { position: absolute; left: 50%; bottom: 18px; translate: -50%; width: min(760px, calc(100vw - 20px)); padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.bar { position: absolute; left: 50%; bottom: 18px; translate: -50%; width: min(840px, calc(100vw - 20px)); padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .bar label { flex: 1 1 200px; font-variant-numeric: tabular-nums; }
 .bar input { width: 100%; accent-color: var(--hot); }
 .bar p { flex-basis: 100%; font-size: 14px; }
