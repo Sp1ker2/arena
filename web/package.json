@@ -8,8 +8,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource-variable/onest": "^5.2.0",
-    "@fontsource/rubik-mono-one": "^5.2.0",
+    "@fontsource-variable/onest": "^6.0.0",
+    "@fontsource/rubik-mono-one": "^6.0.0",
     "vue": "^3.5.48"
   },
   "devDependencies": {
