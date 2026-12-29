@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sync"
@@ -91,27 +90,25 @@ func replay(h Header, data []byte) (*sim.State, [sim.Slots]sim.Input, error) {
 	return s, in, nil
 }
 
-const keep = 200
-
-// Archive is a folder with one file for a match: a line of JSON, then buttons.
+// Archive keeps finished matches, a file for each one: a line of JSON, then
+// buttons.
 type Archive struct {
-	dir  string
-	mu   sync.Mutex
-	list []Header // oldest first
+	Keep  int
+	store Store
+	mu    sync.Mutex
+	list  []Header // oldest first
 }
 
-func OpenArchive(dir string) (*Archive, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	a := &Archive{dir: dir}
-	names, err := filepath.Glob(filepath.Join(dir, "*.match"))
+const matchFile = ".match"
+
+func NewArchive(store Store) (*Archive, error) {
+	a := &Archive{Keep: 200, store: store}
+	names, err := store.List(matchFile)
 	if err != nil {
 		return nil, err
 	}
-	slices.Sort(names)
 	for _, name := range names {
-		data, err := os.ReadFile(name)
+		data, err := store.Read(name)
 		if err != nil {
 			return nil, err
 		}
@@ -124,29 +121,31 @@ func OpenArchive(dir string) (*Archive, error) {
 	return a, nil
 }
 
+// OpenArchive keeps the matches in a folder.
+func OpenArchive(dir string) (*Archive, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	return NewArchive(Folder(dir))
+}
+
 func (a *Archive) Save(h Header, data []byte) error {
 	line, err := json.Marshal(h)
 	if err != nil {
 		return err
 	}
-	path := a.path(h.ID)
-	if err := os.WriteFile(path+".tmp", slices.Concat(line, []byte("\n"), data), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(path+".tmp", path); err != nil {
+	if err := a.store.Write(h.ID+matchFile, slices.Concat(line, []byte("\n"), data), false); err != nil {
 		return err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.list = append(a.list, h)
-	for len(a.list) > keep {
-		err = errors.Join(err, os.Remove(a.path(a.list[0].ID)))
+	for len(a.list) > a.Keep {
+		err = errors.Join(err, a.store.Remove(a.list[0].ID+matchFile))
 		a.list = a.list[1:]
 	}
 	return err
 }
-
-func (a *Archive) path(id string) string { return filepath.Join(a.dir, id+".match") }
 
 // Last lists matches, newest first.
 func (a *Archive) Last(n int) []Header {
@@ -159,12 +158,12 @@ func (a *Archive) Last(n int) []Header {
 
 var validID = regexp.MustCompile(`^\d{13}-\d{1,4}$`)
 
-func (a *Archive) File(id string) (string, bool) {
+func (a *Archive) File(id string) ([]byte, bool) {
 	if !validID.MatchString(id) {
-		return "", false
+		return nil, false
 	}
-	_, err := os.Stat(a.path(id))
-	return a.path(id), err == nil
+	data, err := a.store.Read(id + matchFile)
+	return data, err == nil
 }
 
 func matchID(ms int64, room int) string { return fmt.Sprintf("%013d-%d", ms, room) }

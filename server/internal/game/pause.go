@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -22,6 +20,7 @@ import (
 
 const (
 	forgetAfter = 10 * time.Minute // nobody waits for so long
+	pausedFile  = ".paused"
 	saveEvery   = 2 * sim.Rate
 	maxResumes  = 3 // perhaps it is this match that breaks the server
 )
@@ -116,37 +115,33 @@ func (a *Archive) pause(p paused, data []byte) error {
 		return err
 	}
 	// Tickets are inside: nobody else may read it.
-	path := filepath.Join(a.dir, fmt.Sprintf("%04d.paused", p.Room))
-	if err := os.WriteFile(path+".tmp", slices.Concat(line, []byte("\n"), data), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(path+".tmp", path)
+	return a.store.Write(fmt.Sprintf("%04d%s", p.Room, pausedFile), slices.Concat(line, []byte("\n"), data), true)
 }
 
 // resumed returns the rooms that were saved, by their numbers. The files are
 // used once: a match that breaks the server must not break it for ever.
 func (a *Archive) resumed() map[int]*Room {
 	out := map[int]*Room{}
-	names, _ := filepath.Glob(filepath.Join(a.dir, "*.paused"))
+	names, _ := a.store.List(pausedFile)
 	for _, name := range names {
-		data, err := os.ReadFile(name)
-		if err = errors.Join(err, os.Remove(name)); err != nil {
+		data, err := a.store.Read(name)
+		if err = errors.Join(err, a.store.Remove(name)); err != nil {
 			slog.Error("read a paused match", "err", err)
 			continue
 		}
 		line, record, _ := bytes.Cut(data, []byte("\n"))
 		var p paused
 		if err := json.Unmarshal(line, &p); err != nil || p.Room < 1 || p.Room > maxRooms || time.Since(time.UnixMilli(p.At)) > forgetAfter {
-			slog.Warn("a paused match is dropped", "file", filepath.Base(name), "err", err)
+			slog.Warn("a paused match is dropped", "file", name, "err", err)
 			continue
 		}
 		if _, over := a.File(p.Header.ID); over || p.Resumes >= maxResumes {
-			slog.Warn("a paused match is dropped", "file", filepath.Base(name), "over", over, "resumes", p.Resumes)
+			slog.Warn("a paused match is dropped", "file", name, "over", over, "resumes", p.Resumes)
 			continue
 		}
 		room, err := resume(p, record, a)
 		if err != nil {
-			slog.Warn("a paused match is dropped", "file", filepath.Base(name), "err", err)
+			slog.Warn("a paused match is dropped", "file", name, "err", err)
 			continue
 		}
 		out[p.Room] = room

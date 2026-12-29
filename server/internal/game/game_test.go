@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
@@ -52,11 +51,10 @@ func TestRecordedMatchPlaysTheSame(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	path, ok := r.archive.File(list[0].ID)
+	data, ok := r.archive.File(list[0].ID)
 	if !ok {
 		t.Fatal("no file")
 	}
-	data, _ := os.ReadFile(path)
 	line, record, _ := bytes.Cut(data, []byte("\n"))
 	var h Header
 	if err := json.Unmarshal(line, &h); err != nil {
@@ -257,8 +255,7 @@ func TestAMatchGoesOnAfterARestart(t *testing.T) {
 	if len(list) != 1 || list[0].Ticks != 1200 {
 		t.Fatal("the match has not come to the end", list)
 	}
-	path, _ := a.File(list[0].ID)
-	data, _ := os.ReadFile(path)
+	data, _ := a.File(list[0].ID)
 	_, record, _ := bytes.Cut(data, []byte("\n"))
 	if s, err := Play(list[0], record); err != nil || s.Hash() != list[0].Hash {
 		t.Fatal("the record is broken by the restart", err)

@@ -117,6 +117,16 @@ func (r *Room) Run(ctx context.Context) {
 	}
 }
 
+// Rehearse plays a match of bots at once, so that the archive is not empty.
+func (a *Archive) Rehearse(seconds int) {
+	r := NewRoom(1, a)
+	r.length = seconds * sim.Rate
+	for r.resting == 0 {
+		r.step()
+	}
+	r.saving.Wait()
+}
+
 func (r *Room) begin() {
 	seed := r.rng.Uint32()
 	now := time.Now().UnixMilli()
