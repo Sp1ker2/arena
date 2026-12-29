@@ -1,0 +1,139 @@
+import { expect, test as base, type Page } from '@playwright/test'
+
+// Nothing may break behind the scenes: no errors, no lost files, no other sites.
+const test = base.extend<{ quiet: string[] }>({
+  quiet: [async ({ page, baseURL }, use) => {
+    const wrong: string[] = []
+    page.on('pageerror', (e) => wrong.push(String(e)))
+    page.on('console', (m) => m.type() === 'error' && !m.text().includes('404') && wrong.push(m.text()))
+    page.on('response', (r) => r.status() >= 400 && !r.request().isNavigationRequest() && wrong.push(`${r.status()} ${r.url()}`))
+    page.on('request', (r) => /^https?:/.test(r.url()) && !r.url().startsWith(new URL('/', baseURL).href) && wrong.push(r.url()))
+    page.on('websocket', (s) => wrong.push(s.url()))
+    await use(wrong)
+    expect(wrong).toEqual([])
+  }, { auto: true }],
+})
+async function join(page: Page, name: string) {
+  await page.goto('./')
+  await page.getByRole('textbox', { name: 'Ваше имя' }).fill(name)
+  await page.getByRole('button', { name: 'Играть' }).click()
+  await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible()
+  await expect(page.locator('.scores')).toContainText(name)
+}
+const clock = async (page: Page) => {
+  const [m, s] = /(\d+):(\d\d)/.exec(await page.locator('.clock').innerText())!.slice(1).map(Number) as [number, number]
+  return m * 60 + s
+}
+
+test('the steps of docs/guide.json work: a match, a bad connection, a replay', async ({ page }) => {
+  await page.goto('./')
+  await expect(page.getByText('соперники здесь боты')).toBeVisible()
+  await join(page, 'Аня')
+  const before = await clock(page)
+  await expect.poll(() => clock(page)).toBeLessThan(before)
+  await page.keyboard.down('d')
+  await page.keyboard.press('Shift')
+  await page.waitForTimeout(400)
+  await page.keyboard.up('d')
+
+  await page.getByRole('button', { name: 'Плохая связь' }).click()
+  const trip = async () => Number(/обратно (\d+)/.exec((await page.locator('.now').textContent())!)![1])
+  expect(await trip()).toBeLessThan(100)
+  await page.getByRole('slider', { name: 'Задержка' }).fill('300')
+  await expect.poll(trip).toBeGreaterThan(200)
+  await page.getByLabel('Предсказание').uncheck()
+  await page.getByLabel('Предсказание').check()
+  await page.getByLabel('Тень сервера').check()
+  await page.getByRole('button', { name: 'Закрыть' }).click()
+
+  await page.getByRole('button', { name: 'Выйти' }).click()
+  await page.getByText('Повторы матчей').click()
+  await page.locator('details a').first().click()
+  await expect(page).toHaveURL(/\/arena\/match\/[\d-]+$/)
+  await expect(page.getByText('итог тот же')).toBeVisible()
+  const slider = page.getByRole('slider')
+  await slider.fill('900')
+  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(900)
+  await page.reload()
+  await expect(page.getByText('итог тот же')).toBeVisible()
+  await page.getByRole('link', { name: 'Играть самому' }).click()
+  await expect(page.getByRole('button', { name: 'Играть' })).toBeEnabled()
+})
+
+test('a match goes on after the page is opened again', async ({ page }) => {
+  await join(page, 'Аня')
+  await page.waitForTimeout(7000)
+  const left = await clock(page)
+  expect(left).toBeLessThan(146)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Играть' })).toBeEnabled()
+  await expect.poll(() => clock(page)).toBeGreaterThan(0)
+  expect(await clock(page)).toBeLessThanOrEqual(left + 3)
+  expect(await clock(page)).toBeGreaterThan(left - 8)
+})
+
+test('the game waits while nobody looks', async ({ page }) => {
+  await join(page, 'Аня')
+  const hide = (hidden: boolean) => page.evaluate((h) => {
+    Object.defineProperty(document, 'hidden', { value: h, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  await hide(true)
+  await page.waitForTimeout(300)
+  const left = await clock(page)
+  await page.waitForTimeout(3000)
+  expect(await clock(page)).toBeGreaterThanOrEqual(left - 1)
+  await hide(false)
+  await expect.poll(() => clock(page)).toBeLessThan(left - 1)
+})
+
+test('an unknown match says so', async ({ page }) => {
+  await page.goto('match/1111111111111-1')
+  await expect(page.getByText('Такого матча нет')).toBeVisible()
+})
+
+base('a lost connection is explained, and the game starts after it', async ({ page }) => {
+  let lost = true
+  await page.route('**/arena.wasm.gz', (r) => (lost ? r.abort() : r.continue()))
+  await page.goto('./')
+  await expect(page.getByText('Игра не загрузилась')).toBeVisible()
+  lost = false
+  await expect(page.getByRole('button', { name: 'Играть' })).toBeEnabled()
+  await expect(page.getByText('Работает в вашем браузере')).toBeVisible()
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`nothing sticks out or covers the buttons, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    for (const [width, height] of [[320, 568], [320, 640], [390, 844], [844, 390], [1280, 800]] as const) {
+      await page.setViewportSize({ width, height })
+      const shot = (name: string) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/arena-${colorScheme}-${width}x${height}-${name}.png` })
+      await page.goto('./')
+      await expect(page.getByText('Работает в вашем браузере')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Играть' })).toBeEnabled()
+      await page.waitForTimeout(700)
+      await shot('start')
+      for (const b of await page.locator('nav button, .start button, .demo a').all()) await b.click({ trial: true, timeout: 3000 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await join(page, 'Аня')
+      await page.waitForTimeout(500)
+      await shot('game')
+      await page.getByRole('button', { name: 'Выйти' }).click()
+      await page.getByText('Повторы матчей').click()
+      await page.locator('details a').first().click()
+      await expect(page.getByText('итог тот же')).toBeVisible()
+      await shot('replay')
+      for (const b of await page.locator('nav a, nav button, .bar button, .demo a').all()) await b.click({ trial: true, timeout: 3000 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    }
+  })
+}
+
+test('works inside a frame of the portfolio', async ({ page, baseURL }) => {
+  await page.route('**/arena/frame', (r) => r.fulfill({ contentType: 'text/html', body: `<iframe src="${baseURL}" width="380" height="700"></iframe>` }))
+  await page.goto('frame')
+  const frame = page.frameLocator('iframe')
+  await frame.getByRole('button', { name: 'Играть' }).click()
+  await expect(frame.getByRole('button', { name: 'Выйти' })).toBeVisible()
+  await expect(frame.locator('.scores')).toContainText('Без имени')
+})
