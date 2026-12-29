@@ -99,4 +99,5 @@ nav { position: absolute; right: 14px; top: 14px; display: flex; gap: 8px; }
 .bar .big { font-size: 15px; padding: 11px 16px; }
 .small[aria-pressed='true'] { background: var(--hot); color: var(--on-hot); }
 @media (max-width: 760px) { .scores { width: 140px; left: 8px; top: 8px; } nav { right: 8px; top: 8px; } }
+@media (max-width: 380px) { .scores { top: 60px; } }
 </style>
