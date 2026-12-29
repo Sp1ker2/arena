@@ -144,6 +144,38 @@ test('the browser plays a finished match again with the same result', async ({ p
   await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(half)
 })
 
+test('a link opens a match at the same moment, and keys move it', async ({ page, context }) => {
+  test.setTimeout(240_000)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const list = async () => (await (await page.request.get('/api/matches')).json()) as { id: string }[]
+  await expect.poll(async () => (await list()).length, { timeout: 200_000, intervals: [3000] }).toBeGreaterThan(0)
+  await page.goto(`/match/${(await list())[0]!.id}`)
+  const slider = page.getByRole('slider')
+  await page.getByRole('button', { name: 'Пауза' }).click()
+  await slider.fill('315') // 10.5 seconds
+  await page.getByRole('button', { name: 'Ссылка на этот момент' }).click()
+  await expect(page.getByRole('button', { name: 'Скопировано' })).toBeVisible()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toMatch(/\/match\/[\d-]+#10$/)
+
+  const other = await context.newPage()
+  await other.goto(link)
+  const place = other.getByRole('slider')
+  await expect(place).toBeVisible()
+  await other.keyboard.press('Space')
+  await expect(other.getByRole('button', { name: 'Играть' })).toBeVisible()
+  const now = Number(await place.inputValue())
+  expect(now).toBeGreaterThanOrEqual(300)
+  await other.keyboard.press('ArrowLeft')
+  await expect(place).toHaveValue(String(now - 150))
+  await other.keyboard.press('ArrowRight')
+  await expect(place).toHaveValue(String(now))
+
+  await other.setViewportSize({ width: 320, height: 640 })
+  const [scores, nav] = [(await other.locator('.scores').boundingBox())!, (await other.locator('nav').boundingBox())!]
+  expect(scores.y).toBeGreaterThanOrEqual(nav.y + nav.height)
+})
+
 test('the menu never covers the buttons', async ({ page }) => {
   await page.goto('/')
   for (const [width, height] of [[320, 640], [390, 844], [844, 390], [768, 1024], [1024, 768], [2560, 1440]] as const) {
