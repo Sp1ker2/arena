@@ -31,14 +31,14 @@ func join(r *Room, name string) *Client {
 func TestRecordedMatchPlaysTheSame(t *testing.T) {
 	r := room(t)
 	r.length = 2400
-	c := join(r, "Аня")
+	c := join(r, "Оля")
 	seq := uint32(0)
 	for step := 0; r.resting == 0; step++ {
 		if step == 900 {
 			r.drop(c)
 		}
 		if step == 1200 {
-			c = join(r, "Боря")
+			c = join(r, "Богдан")
 		}
 		seq++
 		c.queue = append(c.queue, input{seq, uint32(max(0, r.state.Tick-step%12)), uint8(step/20*7) % 64, uint8(step)})
@@ -83,7 +83,7 @@ func TestSpeedDoesNotDependOnTheNumberOfMessages(t *testing.T) {
 		for i := range r.seats {
 			r.seats[i] = seat{}
 		}
-		c := join(r, "Быстрый")
+		c := join(r, "Швидкий")
 		r.step()
 		p := &r.state.Players[c.slot]
 		r.state.Tiles = [sim.W * sim.H]uint8{}
@@ -150,7 +150,7 @@ func TestPlacesOfPeopleAndBots(t *testing.T) {
 
 func TestPlayerWhoWentAwayGivesThePlace(t *testing.T) {
 	r := room(t)
-	c := join(r, "Соня")
+	c := join(r, "Софійка")
 	for range idle + 2 {
 		r.step()
 	}
@@ -161,7 +161,7 @@ func TestPlayerWhoWentAwayGivesThePlace(t *testing.T) {
 
 func TestALostPlayerComesBackToTheSamePlace(t *testing.T) {
 	r := room(t)
-	c := join(r, "Рита")
+	c := join(r, "Марічка")
 	r.step()
 	slot, ticket := c.slot, r.seats[c.slot].ticket
 	r.state.Players[slot].Score = 7
@@ -177,7 +177,7 @@ func TestALostPlayerComesBackToTheSamePlace(t *testing.T) {
 	back := &Client{out: make(chan []byte, 100)}
 	r.add(back, ticket)
 	r.step()
-	if back.slot != slot || back.name != "Рита" || r.state.Players[slot].Score < 7 || r.humans != 1 {
+	if back.slot != slot || back.name != "Марічка" || r.state.Players[slot].Score < 7 || r.humans != 1 {
 		t.Fatal("another place", back.slot, slot, r.state.Players[slot].Score)
 	}
 	// The old connection can still hang when the new one is here.
@@ -194,7 +194,7 @@ func TestALostPlayerComesBackToTheSamePlace(t *testing.T) {
 	if r.add(late, ticket); late.slot >= 0 || r.humans != 0 {
 		t.Fatal("the place was kept for ever")
 	}
-	leaves := join(r, "Уходит")
+	leaves := join(r, "Іде геть")
 	ticket = r.seats[leaves.slot].ticket
 	r.stand(leaves)
 	if r.add(late, ticket); late.slot >= 0 {
@@ -209,7 +209,7 @@ func TestALostPlayerGivesWayToThoseWhoAreHere(t *testing.T) {
 		all = append(all, join(r, "x"))
 	}
 	r.drop(all[3])
-	if c := join(r, "Новый"); c.slot != 3 {
+	if c := join(r, "Новий"); c.slot != 3 {
 		t.Fatal("no place for a new person", c.slot)
 	}
 }
@@ -220,7 +220,7 @@ func TestAMatchGoesOnAfterARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := NewRoom(3, a) // the rooms before it were empty
-	c := join(r, "Лёва")
+	c := join(r, "Остап")
 	for step := range 700 {
 		c.queue = append(c.queue, input{uint32(step + 1), uint32(r.state.Tick), uint8(step/20*7) % 64, uint8(step)})
 		r.step()
@@ -241,7 +241,7 @@ func TestAMatchGoesOnAfterARestart(t *testing.T) {
 		if next.state.Tick != 700 || next.state.Hash() != hash {
 			t.Error("another match", next.state.Tick)
 		}
-		if next.add(back, ticket); back.slot != slot || back.name != "Лёва" {
+		if next.add(back, ticket); back.slot != slot || back.name != "Остап" {
 			t.Error("another place", back.slot)
 		}
 		for next.resting == 0 {
@@ -278,7 +278,7 @@ func TestAMatchGoesOnAfterARestart(t *testing.T) {
 
 func TestACrashCostsTwoSeconds(t *testing.T) {
 	r := room(t)
-	c := join(r, "Лёва")
+	c := join(r, "Остап")
 	hashes := map[int]uint32{}
 	run := func(steps int) {
 		for range steps {
@@ -315,7 +315,7 @@ func TestACrashCostsTwoSeconds(t *testing.T) {
 func TestAFinishedMatchDoesNotGoOnAfterACrash(t *testing.T) {
 	r := room(t)
 	r.length = 200
-	join(r, "Лёва")
+	join(r, "Остап")
 	for r.resting == 0 {
 		r.step()
 	}
@@ -331,7 +331,7 @@ func BenchmarkCheckpoint(b *testing.B) {
 		b.Fatal(err)
 	}
 	r := NewRoom(1, a)
-	join(r, "Лёва")
+	join(r, "Остап")
 	for range 4000 {
 		r.step()
 	}
@@ -342,7 +342,7 @@ func BenchmarkCheckpoint(b *testing.B) {
 }
 
 func TestNames(t *testing.T) {
-	for in, want := range map[string]string{"  Петя ": "Петя", "": "Без имени", "\x00\n": "Без имени", "Очень-очень длинное имя": "Очень-очень длин"} {
+	for in, want := range map[string]string{"  Петрик ": "Петрик", "": "Без імені", "\x00\n": "Без імені", "Неймовірно довгеньке ім’я": "Неймовірно довге"} {
 		if got := cleanName(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}

@@ -91,7 +91,7 @@ func TestTalkWithoutANetwork(t *testing.T) {
 	gone := make(chan struct{})
 	go func() { l.Talk(ctx, w); close(gone) }()
 	w.in <- `{"t":"hello"}`
-	w.in <- `{"t":"join","name":"Лёва"}`
+	w.in <- `{"t":"join","name":"Остап"}`
 	hears := func(what string, ok func(m map[string]any, picture bool) bool) {
 		t.Helper()
 		late := time.After(5 * time.Second)
