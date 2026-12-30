@@ -33,6 +33,14 @@ docker compose up -d --build --wait
 
 Відкрийте http://localhost:8110 у двох вікнах: це два гравці в одному матчі.
 
+## API
+
+Можна написати власного бота: він входить у матч, бачить поле й натискає кнопки через WebSocket. Ключ не потрібен.
+
+- [Документація](https://sp1ker2.github.io/arena/docs/) з готовим прикладом бота на JavaScript і Python та форматом двійкових повідомлень.
+- [openapi.json](web/public/docs/openapi.json): опис для програм, OpenAPI 3.1.
+- У запущеному проєкті та сама сторінка (http://localhost:8110/docs/) надсилає запити просто з браузера.
+
 ## З чого зроблено
 
 Go для сервера, Vue, TypeScript і Canvas для гри, WebSocket для зв’язку, nginx і Docker для запуску.
