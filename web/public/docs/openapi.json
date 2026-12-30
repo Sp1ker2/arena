@@ -1,0 +1,820 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "API Арени",
+    "version": "1.0.0",
+    "description": "Через цей API грає сам сайт, а може й ваш бот: увійти в матч, бачити поле, натискати кнопки. Повтори й список матчів теж тут.\n\nКлюч не потрібен: дивитися й грати може кожен. Правила рахує сервер, тому програма надсилає лише натиснуті кнопки. Після входу в гру сервер дає квиток: з ним можна повернутися на своє місце, якщо зв’язок обірвався.\n\nСписки в JSON, картина гри й кнопки у двійковому вигляді.\n\nОбмеження з однієї адреси: 10 запитів за секунду й до 60 з’єднань одночасно. Далі відповідь 429 або 503.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8110",
+      "description": "Проєкт, запущений у себе"
+    }
+  ],
+  "x-alive": "/api/matches",
+  "x-accent": "light-dark(#a8470a, #ff9a52)",
+  "tags": [
+    {
+      "name": "Гра наживо",
+      "description": "Одне з’єднання WebSocket на гравця."
+    },
+    {
+      "name": "Матчі",
+      "description": "Завершені матчі та їхні записи."
+    },
+    {
+      "name": "Стан сервера"
+    }
+  ],
+  "paths": {
+    "/api/live": {
+      "get": {
+        "operationId": "live",
+        "tags": [
+          "Гра наживо"
+        ],
+        "summary": "Дивитися й грати",
+        "description": "WebSocket. Поки ви не надіслали join, ви глядач.\n\nТекстові повідомлення в JSON: вхід, імена, підсумок. Двійкові про саму гру: ви 30 разів на секунду надсилаєте кнопки (10 байтів), сервер 15 разів на секунду надсилає картину поля.\n\nЯкщо ваше натискання запізнюється, пінгвін біжить далі, але сам не кидає. Якщо хвилину нічого не надсилати, місце звільниться. Якщо зв’язок обірвався, місце чекає на вас 20 секунд: підключіться знову й надішліть квиток з welcome.\n\nДо 90 повідомлень за секунду, текстове до 256 байтів. Коди закриття: 1008 забагато повідомлень, 1013 немає місця або сервер перезапускається, підключіться знову. Після повідомлення з помилкою з’єднання просто обривається.",
+        "security": [],
+        "responses": {
+          "101": {
+            "description": "З’єднання відкрито."
+          }
+        },
+        "x-stream": {
+          "JavaScript": "const live = new WebSocket('ws://localhost:8110/api/live')\nlive.binaryType = 'arraybuffer'\nlet slot = -1, seq = 0, seen = 0\n\nlive.onopen = () => {\n  live.send(JSON.stringify({ t: 'hello' }))\n  live.send(JSON.stringify({ t: 'join', name: 'Бот Оленка' }))\n}\nlive.onmessage = ({ data }) => {\n  if (typeof data !== 'string') return (seen = new DataView(data).getUint32(13, true)) // tick\n  const message = JSON.parse(data)\n  if (message.t === 'welcome') slot = message.slot\n  console.log(message)\n}\n// 30 разів на секунду: бігає по колу й кидає сніжки на всі боки.\nsetInterval(() => {\n  if (slot < 0) return\n  const view = new DataView(new ArrayBuffer(10))\n  view.setUint32(0, ++seq, true)\n  view.setUint32(4, seen, true)\n  view.setUint8(8, [1, 8, 2, 4][Math.floor(seq / 30) % 4] + 16)\n  view.setUint8(9, seq % 256)\n  live.send(view)\n}, 1000 / 30)",
+          "Python": "import asyncio, json, struct\nfrom websockets.asyncio.client import connect\n\nasync def main():\n    slot, seen = -1, 0\n    async with connect('ws://localhost:8110/api/live') as live:\n        await live.send(json.dumps({'t': 'hello'}))\n        await live.send(json.dumps({'t': 'join', 'name': 'Бот Оленка'}))\n\n        async def play():  # бігає по колу й кидає сніжки на всі боки\n            seq = 0\n            while True:\n                await asyncio.sleep(1 / 30)\n                if slot >= 0:\n                    seq += 1\n                    buttons = [1, 8, 2, 4][seq // 30 % 4] + 16\n                    await live.send(struct.pack('<IIBB', seq, seen, buttons, seq % 256))\n\n        task = asyncio.create_task(play())\n        async for data in live:\n            if isinstance(data, bytes):\n                seen = struct.unpack_from('<I', data, 13)[0]  # tick\n                continue\n            message = json.loads(data)\n            if message['t'] == 'welcome':\n                slot = message['slot']\n            print(message)\n\nasyncio.run(main())",
+          "Кнопки": "Ви надсилаєте, 10 байтів.\nЧисла йдуть підряд, молодший байт перший (little-endian).\n\nu32  seq      Номер вашого натискання: 1, 2, 3…\nu32  view     tick останньої картини, яку ви бачили\nu8   buttons  Сума: 1 вгору, 2 вниз, 4 ліворуч, 8 праворуч, 16 кидок, 32 ривок\nu8   aim      Куди цілитесь: 0 праворуч, 64 вниз, 128 ліворуч, 192 вгору",
+          "Картина поля": "Сервер надсилає. Поля від ack до fast лише про вас, глядач може їх пропустити.\nЧисла йдуть підряд, молодший байт перший (little-endian).\n\nu8   kind     Завжди 1\nu32  ack      seq останнього врахованого натискання\nu8   queue    Скільки ваших натискань ще чекає\nu8   reload   Кроків до наступного кидка\nu8   dash     Кроків до наступного ривка\nu8   frozen   Скільки кроків вам ще мерзнути\nu8   safe     Скільки кроків вас не можна зачепити\nu8   big      Лишилося великих сніжок\nu8   triple   Лишилося потрійних кидків\nu8   fast     Скільки кроків діють ковзани\nu32  tick     Крок матчу\nu8   on       Біти зайнятих місць: 1 для місця 0, 2 для місця 1, 4 для місця 2…\n\nplayers  Для кожного зайнятого місця, за порядком:\n  u8   flags    Сума: 1 замерз, 2 захищений, 4 великі сніжки, 8 потрійні, 16 ковзани\n  u8   hp       Життя, від 0 до 3\n  u8   aim      Куди цілиться\n  u32  x        Місце, 1/256 пікселя\n  u32  y\n  i16  vx       Швидкість за крок, 1/256 пікселя\n  i16  vy\n  u16  score    Очки\n\nballs  Сніжки: спершу u8, скільки їх, а потім для кожного\n  u16  id       Номер сніжки\n  u8   owner    Хто кинув. Якщо велика, додано 128\n  u16  x        Місце, 1/16 пікселя\n  u16  y\n\nitems  Подарунки: спершу u8, скільки їх, а потім для кожного\n  u8   kind     0 серце, 1 великі сніжки, 2 потрійні, 3 ковзани\n  u16  x        Місце, 1/16 пікселя\n  u16  y\n\ntiles  Клітинки поля, що змінилися: спершу u8, скільки їх, а потім для кожного\n  u16  index    Номер клітинки, як у tiles\n  u8   value    Що там тепер\n\nevents  Події з минулої картини, для звуків: спершу u8, скільки їх, а потім для кожного\n  u8   kind     0 кидок, 1 влучання в стіну, 2 у гравця, 3 заморожено, 4 узято подарунок, 5 поява\n  u8   a        Хто\n  u8   b        Кого (для 2 і 3) або який подарунок (для 4)\n  u16  x        Місце, 1/16 пікселя\n  u16  y",
+          "JSON від вас": "// Перше повідомлення, не пізніше ніж за 10 секунд. ticket: квиток, щоб повернутися на своє місце\n{\"t\": \"hello\", \"ticket\": \"\"}\n\n// Грати. Вам поступиться місцем бот, а у відповідь прийде нове welcome\n{\"t\": \"join\", \"name\": \"Оленка\"}\n\n// Вийти з гри й лише дивитися\n{\"t\": \"leave\"}\n\n// Виміряти затримку. Сервер відповість pong\n{\"t\": \"ping\"}",
+          "JSON від сервера": "// Початок: після з’єднання, входу, виходу та з кожним новим матчем. slot: ваше місце, -1 для глядача. tiles: усі 960 клітинок поля (тут скорочено). length: кроків у матчі\n{\"t\": \"welcome\", \"slot\": 2, \"room\": 1, \"ticket\": \"1.KVYTOK\", \"length\": 4500, \"names\": [{\"tick\": 0, \"slot\": 2, \"name\": \"Оленка\", \"bot\": false}], \"tiles\": [9, 9, 9, 9]}\n\n// Хтось увійшов або вийшов\n{\"t\": \"names\", \"names\": [{\"tick\": 0, \"slot\": 2, \"name\": \"Оленка\", \"bot\": false}]}\n\n// Матч завершено. next: через скільки секунд новий\n{\"t\": \"over\", \"id\": \"1798622100000-1\", \"scores\": [{\"slot\": 2, \"name\": \"Оленка\", \"bot\": false, \"score\": 17, \"kos\": 4, \"deaths\": 2}], \"next\": 9}\n\n// Відповідь на ping\n{\"t\": \"pong\"}\n\n// Поле в tiles: 40 на 24 клітинки по 32 пікселі, рядок за рядком.\n// 0 лід, від 1 до 3 сніжна стінка та її міцність, 9 камінь."
+        },
+        "x-binary": {
+          "client": [
+            {
+              "name": "seq",
+              "type": "u32",
+              "text": "Номер вашого натискання: 1, 2, 3…"
+            },
+            {
+              "name": "view",
+              "type": "u32",
+              "text": "tick останньої картини, яку ви бачили"
+            },
+            {
+              "name": "buttons",
+              "type": "u8",
+              "text": "Сума: 1 вгору, 2 вниз, 4 ліворуч, 8 праворуч, 16 кидок, 32 ривок"
+            },
+            {
+              "name": "aim",
+              "type": "u8",
+              "text": "Куди цілитесь: 0 праворуч, 64 вниз, 128 ліворуч, 192 вгору"
+            }
+          ],
+          "server": [
+            {
+              "name": "kind",
+              "type": "u8",
+              "text": "Завжди 1"
+            },
+            {
+              "name": "ack",
+              "type": "u32",
+              "text": "seq останнього врахованого натискання"
+            },
+            {
+              "name": "queue",
+              "type": "u8",
+              "text": "Скільки ваших натискань ще чекає"
+            },
+            {
+              "name": "reload",
+              "type": "u8",
+              "text": "Кроків до наступного кидка"
+            },
+            {
+              "name": "dash",
+              "type": "u8",
+              "text": "Кроків до наступного ривка"
+            },
+            {
+              "name": "frozen",
+              "type": "u8",
+              "text": "Скільки кроків вам ще мерзнути"
+            },
+            {
+              "name": "safe",
+              "type": "u8",
+              "text": "Скільки кроків вас не можна зачепити"
+            },
+            {
+              "name": "big",
+              "type": "u8",
+              "text": "Лишилося великих сніжок"
+            },
+            {
+              "name": "triple",
+              "type": "u8",
+              "text": "Лишилося потрійних кидків"
+            },
+            {
+              "name": "fast",
+              "type": "u8",
+              "text": "Скільки кроків діють ковзани"
+            },
+            {
+              "name": "tick",
+              "type": "u32",
+              "text": "Крок матчу"
+            },
+            {
+              "name": "on",
+              "type": "u8",
+              "text": "Біти зайнятих місць: 1 для місця 0, 2 для місця 1, 4 для місця 2…"
+            },
+            {
+              "name": "players",
+              "type": "list",
+              "text": "Для кожного зайнятого місця, за порядком",
+              "by": "on",
+              "fields": [
+                {
+                  "name": "flags",
+                  "type": "u8",
+                  "text": "Сума: 1 замерз, 2 захищений, 4 великі сніжки, 8 потрійні, 16 ковзани"
+                },
+                {
+                  "name": "hp",
+                  "type": "u8",
+                  "text": "Життя, від 0 до 3"
+                },
+                {
+                  "name": "aim",
+                  "type": "u8",
+                  "text": "Куди цілиться"
+                },
+                {
+                  "name": "x",
+                  "type": "u32",
+                  "text": "Місце, 1/256 пікселя"
+                },
+                {
+                  "name": "y",
+                  "type": "u32",
+                  "text": ""
+                },
+                {
+                  "name": "vx",
+                  "type": "i16",
+                  "text": "Швидкість за крок, 1/256 пікселя"
+                },
+                {
+                  "name": "vy",
+                  "type": "i16",
+                  "text": ""
+                },
+                {
+                  "name": "score",
+                  "type": "u16",
+                  "text": "Очки"
+                }
+              ]
+            },
+            {
+              "name": "balls",
+              "type": "list",
+              "text": "Сніжки",
+              "fields": [
+                {
+                  "name": "id",
+                  "type": "u16",
+                  "text": "Номер сніжки"
+                },
+                {
+                  "name": "owner",
+                  "type": "u8",
+                  "text": "Хто кинув. Якщо велика, додано 128"
+                },
+                {
+                  "name": "x",
+                  "type": "u16",
+                  "text": "Місце, 1/16 пікселя"
+                },
+                {
+                  "name": "y",
+                  "type": "u16",
+                  "text": ""
+                }
+              ]
+            },
+            {
+              "name": "items",
+              "type": "list",
+              "text": "Подарунки",
+              "fields": [
+                {
+                  "name": "kind",
+                  "type": "u8",
+                  "text": "0 серце, 1 великі сніжки, 2 потрійні, 3 ковзани"
+                },
+                {
+                  "name": "x",
+                  "type": "u16",
+                  "text": "Місце, 1/16 пікселя"
+                },
+                {
+                  "name": "y",
+                  "type": "u16",
+                  "text": ""
+                }
+              ]
+            },
+            {
+              "name": "tiles",
+              "type": "list",
+              "text": "Клітинки поля, що змінилися",
+              "fields": [
+                {
+                  "name": "index",
+                  "type": "u16",
+                  "text": "Номер клітинки, як у tiles"
+                },
+                {
+                  "name": "value",
+                  "type": "u8",
+                  "text": "Що там тепер"
+                }
+              ]
+            },
+            {
+              "name": "events",
+              "type": "list",
+              "text": "Події з минулої картини, для звуків",
+              "fields": [
+                {
+                  "name": "kind",
+                  "type": "u8",
+                  "text": "0 кидок, 1 влучання в стіну, 2 у гравця, 3 заморожено, 4 узято подарунок, 5 поява"
+                },
+                {
+                  "name": "a",
+                  "type": "u8",
+                  "text": "Хто"
+                },
+                {
+                  "name": "b",
+                  "type": "u8",
+                  "text": "Кого (для 2 і 3) або який подарунок (для 4)"
+                },
+                {
+                  "name": "x",
+                  "type": "u16",
+                  "text": "Місце, 1/16 пікселя"
+                },
+                {
+                  "name": "y",
+                  "type": "u16",
+                  "text": ""
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "/api/matches": {
+      "get": {
+        "operationId": "matches",
+        "tags": [
+          "Матчі"
+        ],
+        "summary": "Останні матчі",
+        "description": "До 12, від нових до старих. Повтор на сайті: http://localhost:8110/match/{id}.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Матчі. Порожній список, якщо жоден ще не завершився.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Match"
+                  },
+                  "maxItems": 12
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/e429"
+          }
+        }
+      }
+    },
+    "/api/matches/{id}": {
+      "get": {
+        "operationId": "record",
+        "tags": [
+          "Матчі"
+        ],
+        "summary": "Запис матчу",
+        "description": "Файл: рядок JSON, такий самий, як у списку матчів, символ нового рядка, а далі натискання в байтах.\n\nНа кожен крок матчу один байт: біти місць, у яких змінилися кнопки. За ним по три байти на кожне таке місце: кнопки, куди цілиться, на скільки кроків запізнювався. До кнопок тут додано 64, коли гравець з’явився, і 128, коли вийшов.\n\nСамого руху у файлі немає: його відтворюють правила гри, і наприкінці hash має збігтися.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Номер зі списку матчів",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1798622100000-1"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Запис у двійковому вигляді. Він ніколи не змінюється.",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/e404"
+          },
+          "429": {
+            "$ref": "#/components/responses/e429"
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health",
+        "tags": [
+          "Стан сервера"
+        ],
+        "summary": "Як почувається сервер",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Кімнати, люди та швидкість.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/e429"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Name": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tick",
+          "slot",
+          "name",
+          "bot"
+        ],
+        "properties": {
+          "tick": {
+            "type": "integer",
+            "description": "З якого кроку матчу грає. У повідомленнях наживо завжди 0",
+            "example": 0
+          },
+          "slot": {
+            "type": "integer",
+            "description": "Місце в кімнаті, від 0 до 7",
+            "example": 2,
+            "minimum": 0,
+            "maximum": 7
+          },
+          "name": {
+            "type": "string",
+            "description": "До 16 знаків",
+            "example": "Оленка"
+          },
+          "bot": {
+            "type": "boolean",
+            "description": "Чи це бот сервера",
+            "example": false
+          }
+        }
+      },
+      "Score": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slot",
+          "name",
+          "bot",
+          "score",
+          "kos",
+          "deaths"
+        ],
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "description": "Місце в кімнаті, від 0 до 7",
+            "example": 2,
+            "minimum": 0,
+            "maximum": 7
+          },
+          "name": {
+            "type": "string",
+            "example": "Оленка"
+          },
+          "bot": {
+            "type": "boolean",
+            "example": false
+          },
+          "score": {
+            "type": "integer",
+            "description": "Очки: 1 за влучання і ще 2, якщо суперник замерз",
+            "example": 17
+          },
+          "kos": {
+            "type": "integer",
+            "description": "Скількох заморожено",
+            "example": 4
+          },
+          "deaths": {
+            "type": "integer",
+            "description": "Скільки разів замерзали",
+            "example": 2
+          }
+        }
+      },
+      "Match": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "time",
+          "seed",
+          "ticks",
+          "hash",
+          "names",
+          "scores"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "1798622100000-1",
+            "pattern": "^\\d{13}-\\d{1,4}$",
+            "description": "Номер матчу"
+          },
+          "time": {
+            "type": "integer",
+            "description": "Початок, мілісекунди від 1970 року",
+            "example": 1798622100000
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Число, з якого будується поле",
+            "example": 2718281828
+          },
+          "ticks": {
+            "type": "integer",
+            "description": "Скільки кроків тривав. За секунду 30 кроків",
+            "example": 4500
+          },
+          "hash": {
+            "type": "integer",
+            "description": "Контрольне число кінцевого стану",
+            "example": 3141592653
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Name"
+            },
+            "description": "Хто й коли увійшов"
+          },
+          "scores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Score"
+            },
+            "description": "Підсумок, від першого місця"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rooms",
+          "people",
+          "step_ms"
+        ],
+        "properties": {
+          "rooms": {
+            "type": "integer",
+            "description": "Відкритих кімнат",
+            "example": 1
+          },
+          "people": {
+            "type": "integer",
+            "description": "З’єднань, разом із глядачами",
+            "example": 2
+          },
+          "step_ms": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "p50",
+              "p99",
+              "max"
+            ],
+            "properties": {
+              "p50": {
+                "type": "number",
+                "description": "мс",
+                "example": 0.04,
+                "minimum": 0
+              },
+              "p99": {
+                "type": "number",
+                "description": "мс",
+                "example": 0.12,
+                "minimum": 0
+              },
+              "max": {
+                "type": "number",
+                "description": "мс",
+                "example": 0.31,
+                "minimum": 0
+              }
+            },
+            "description": "Скільки триває один крок кімнати. Має вкладатися в 33 мс"
+          }
+        }
+      },
+      "SendHello": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t"
+        ],
+        "properties": {
+          "t": {
+            "type": "string",
+            "const": "hello"
+          },
+          "ticket": {
+            "type": "string",
+            "example": ""
+          }
+        },
+        "description": "Перше повідомлення, не пізніше ніж за 10 секунд. ticket: квиток, щоб повернутися на своє місце"
+      },
+      "SendJoin": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t",
+          "name"
+        ],
+        "properties": {
+          "t": {
+            "type": "string",
+            "const": "join"
+          },
+          "name": {
+            "type": "string",
+            "description": "До 16 знаків",
+            "example": "Оленка"
+          }
+        },
+        "description": "Грати. Вам поступиться місцем бот, а у відповідь прийде нове welcome"
+      },
+      "SendLeave": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t"
+        ],
+        "properties": {
+          "t": {
+            "type": "string",
+            "const": "leave"
+          }
+        },
+        "description": "Вийти з гри й лише дивитися"
+      },
+      "SendPing": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t"
+        ],
+        "properties": {
+          "t": {
+            "type": "string",
+            "const": "ping"
+          }
+        },
+        "description": "Виміряти затримку. Сервер відповість pong"
+      },
+      "FromClient": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SendHello"
+          },
+          {
+            "$ref": "#/components/schemas/SendJoin"
+          },
+          {
+            "$ref": "#/components/schemas/SendLeave"
+          },
+          {
+            "$ref": "#/components/schemas/SendPing"
+          }
+        ]
+      },
+      "Welcome": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t",
+          "slot",
+          "room",
+          "ticket",
+          "length",
+          "names",
+          "tiles"
+        ],
+        "properties": {
+          "t": {
+            "type": "string",
+            "const": "welcome"
+          },
+          "slot": {
+            "type": "integer",
+            "example": 2,
+            "minimum": -1,
+            "maximum": 7
+          },
+          "room": {
+            "type": "integer",
+            "example": 1,
+            "minimum": 1
+          },
+          "ticket": {
+            "type": "string",
+            "example": "1.KVYTOK"
+          },
+          "length": {
+            "type": "integer",
+            "example": 4500
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Name"
+            }
+          },
+          "tiles": {
+            "type": "array",
+            "description": "Поле 40 на 24 клітинки по 32 пікселі, рядок за рядком: 0 лід, від 1 до 3 сніжна стінка та її міцність, 9 камінь",
+            "items": {
+              "type": "integer",
+              "enum": [
+                0,
+                1,
+                2,
+                3,
+                9
+              ]
+            },
+            "minItems": 960,
+            "maxItems": 960,
+            "example": [
+              9,
+              9,
+              9,
+              9
+            ]
+          }
+        },
+        "description": "Початок: після з’єднання, входу, виходу та з кожним новим матчем. slot: ваше місце, -1 для глядача. tiles: усі 960 клітинок поля (тут скорочено). length: кроків у матчі"
+      },
+      "Names": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t",
+          "names"
+        ],
+        "properties": {
+          "t": {
+            "type": "string",
+            "const": "names"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Name"
+            }
+          }
+        },
+        "description": "Хтось увійшов або вийшов"
+      },
+      "Over": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t",
+          "id",
+          "scores",
+          "next"
+        ],
+        "properties": {
+          "t": {
+            "type": "string",
+            "const": "over"
+          },
+          "id": {
+            "type": "string",
+            "example": "1798622100000-1",
+            "pattern": "^\\d{13}-\\d{1,4}$"
+          },
+          "scores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Score"
+            }
+          },
+          "next": {
+            "type": "integer",
+            "example": 9
+          }
+        },
+        "description": "Матч завершено. next: через скільки секунд новий"
+      },
+      "Pong": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t"
+        ],
+        "properties": {
+          "t": {
+            "type": "string",
+            "const": "pong"
+          }
+        },
+        "description": "Відповідь на ping"
+      },
+      "FromServer": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Welcome"
+          },
+          {
+            "$ref": "#/components/schemas/Names"
+          },
+          {
+            "$ref": "#/components/schemas/Over"
+          },
+          {
+            "$ref": "#/components/schemas/Pong"
+          }
+        ]
+      }
+    },
+    "responses": {
+      "e429": {
+        "description": "Забагато запитів, зачекайте кілька секунд."
+      },
+      "e404": {
+        "description": "Такого матчу немає.",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string",
+              "example": "no such match"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {}
+  }
+}
