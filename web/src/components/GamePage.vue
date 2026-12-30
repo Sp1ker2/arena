@@ -187,7 +187,7 @@ if (import.meta.env.DEV) Object.assign(window, { world })
           <li v-for="m in matches" :key="m.id"><a :href="`${home}match/${m.id}`">{{ time.format(m.time) }}</a> перемога: {{ winner(m)?.name }}, {{ winner(m)?.score }}</li>
         </ul>
       </details>
-      <component :is="DemoLine" v-if="DemoLine" />
+      <div v-if="DemoLine" class="later"><component :is="DemoLine" /></div>
       <p v-else class="soft links"><a :href="`${home}docs/`">API</a> <a href="https://github.com/Sp1ker2/arena">Як це зроблено</a></p>
     </section>
     <template v-else>
@@ -228,6 +228,7 @@ input::placeholder { color: var(--soft); opacity: 1; }
 details ul { max-height: 130px; overflow: auto; font-size: 14px; padding-top: 6px; }
 summary { cursor: pointer; font-weight: 600; }
 a { color: inherit; }
+.later { min-height: 2lh; font-size: 14px; } /* the line comes later: its place is kept, or the whole card jumps */
 .links a + a { margin-left: 14px; }
 .centre .small { justify-self: start; }
 .ice { position: absolute; left: 50%; top: 22%; translate: -50%; font: 22px/1.2 'Rubik Mono One', sans-serif; text-align: center; padding: 12px 20px; background: #dff4ff; color: #14323f; border: 3px solid #14323f; border-radius: 14px; pointer-events: none; }
@@ -255,6 +256,7 @@ a { color: inherit; }
   h1 { font-size: 42px; }
   .start { top: auto; bottom: 14px; translate: -50% 0; }
 }
+@media (max-width: 350px) { .later { min-height: 3lh; } }
 @media (max-width: 400px) {
   .start { padding: 18px; gap: 11px; max-height: calc(100dvh - 162px); } /* the buttons above stay free */
   .start h1 { font-size: 34px; }

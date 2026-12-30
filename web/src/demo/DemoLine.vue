@@ -28,6 +28,8 @@ const says = computed(() => {
 <style scoped>
 .demo { position: relative; font-size: 14px; font-variant-numeric: tabular-nums; }
 .demo { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.demo > span { flex-basis: 100%; } /* the words change, the links stay where they are */
+@media (max-width: 350px) { .demo > span { min-height: 2lh; } }
 a { color: inherit; white-space: nowrap; }
 progress { position: absolute; left: 0; bottom: -7px; width: 100%; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--hover); }
 progress::-webkit-progress-bar { background: var(--hover); }

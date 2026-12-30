@@ -146,3 +146,21 @@ base('the description of the API is published too, and says that there is no ser
   await expect(page.getByText('Адреса: http://localhost:8110')).toBeVisible()
   await expect(page.getByText('Спробувати')).toHaveCount(0)
 })
+
+for (const width of [320, 390, 1280])
+  test(`what comes late does not move the page, ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.addInitScript(() => {
+      Object.assign(window, { jumps: [] })
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as (PerformanceEntry & { value: number })[]) (window as unknown as { jumps: number[] }).jumps.push(e.value)
+      }).observe({ type: 'layout-shift', buffered: true })
+    })
+    // While the card is falling: a change of its size is then a jump of the whole card.
+    await page.route(/DemoLine|latin|\.gz$/, async (route) => { await new Promise((r) => setTimeout(r, 250)); await route.continue() })
+    await page.goto('./')
+    await expect(page.getByText('Працює у вашому браузері')).toBeVisible()
+    await page.waitForTimeout(1000)
+    const jumps = await page.evaluate(() => (window as unknown as { jumps: number[] }).jumps)
+    expect(jumps.reduce((a, b) => a + b, 0), JSON.stringify(jumps)).toBeLessThan(0.01) // it was 0.013 here and 0.11 on a slow computer
+  })
