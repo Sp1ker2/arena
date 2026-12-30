@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { state } from './server'
 
+const docs = `${import.meta.env.BASE_URL}docs/`
 const props = defineProps<{ replay?: boolean }>()
 const part = computed(() => (state.total ? Math.min(1, state.loaded / state.total) : 0))
 const says = computed(() => {
@@ -18,6 +19,7 @@ const says = computed(() => {
     <span v-if="says" role="status">{{ says }}</span>
     <span v-else>Працює у вашому браузері, без сервера.</span>
     <a href="https://sp1ker2.github.io/" target="_top">Усі проєкти</a>
+    <a :href="docs">API</a>
     <a href="https://github.com/Sp1ker2/arena">Як це зроблено</a>
     <progress v-if="says && state.stage === 'start'" :value="part" aria-label="Завантаження"></progress>
   </p>

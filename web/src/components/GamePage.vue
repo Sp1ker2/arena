@@ -188,7 +188,7 @@ if (import.meta.env.DEV) Object.assign(window, { world })
         </ul>
       </details>
       <component :is="DemoLine" v-if="DemoLine" />
-      <a v-else class="soft" href="https://github.com/Sp1ker2/arena">Як це зроблено</a>
+      <p v-else class="soft links"><a :href="`${home}docs/`">API</a> <a href="https://github.com/Sp1ker2/arena">Як це зроблено</a></p>
     </section>
     <template v-else>
       <p v-if="hud.frozen" class="ice" role="status">Вас заморозили. Відтанете через {{ Math.ceil(hud.frozen / 30) }}</p>
@@ -228,6 +228,7 @@ input::placeholder { color: var(--soft); opacity: 1; }
 details ul { max-height: 130px; overflow: auto; font-size: 14px; padding-top: 6px; }
 summary { cursor: pointer; font-weight: 600; }
 a { color: inherit; }
+.links a + a { margin-left: 14px; }
 .centre .small { justify-self: start; }
 .ice { position: absolute; left: 50%; top: 22%; translate: -50%; font: 22px/1.2 'Rubik Mono One', sans-serif; text-align: center; padding: 12px 20px; background: #dff4ff; color: #14323f; border: 3px solid #14323f; border-radius: 14px; pointer-events: none; }
 .gear { position: absolute; left: 14px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 8px; font-weight: 600; pointer-events: none; }
