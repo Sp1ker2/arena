@@ -5,5 +5,9 @@ import './style.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 
-if (import.meta.env.VITE_DEMO) (await import('./demo/start')).start()
+if (import.meta.env.VITE_DEMO) {
+  // The line comes together with the page, so the menu does not grow later.
+  const [demo] = await Promise.all([import('./demo/start'), import('./demo/DemoLine.vue')])
+  demo.start()
+}
 createApp(App).mount('#app')

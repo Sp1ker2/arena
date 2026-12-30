@@ -180,9 +180,10 @@ if (import.meta.env.DEV) Object.assign(window, { world })
         <button type="submit" class="big" :disabled="!online">Грати</button>
       </form>
       <p class="soft keys">{{ touch ? 'Лівий палець рухає, правий цілиться й кидає.' : 'WASD — бігти, миша — цілитися й кидати, Shift — ривок.' }}</p>
-      <details v-if="matches.length">
+      <details>
         <summary>Повтори матчів</summary>
-        <ul>
+        <p v-if="!matches.length" class="soft">Поки немає жодного завершеного матчу.</p>
+        <ul v-else>
           <li v-for="m in matches" :key="m.id"><a :href="`${home}match/${m.id}`">{{ time.format(m.time) }}</a> перемога: {{ winner(m)?.name }}, {{ winner(m)?.score }}</li>
         </ul>
       </details>
